@@ -1,7 +1,8 @@
 import { calibration, count } from "./counter.js";
 import { loadPose, readPose, resetPoseClock } from "./pose.js";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
-import { say, setVoiceEnabled, unlockVoice } from "./voice.js";
+import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
+import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const home = $("home");
@@ -47,17 +48,16 @@ function settings() {
   }
 }
 
-function cueAt(elapsed, length) {
-  const second = Math.floor(elapsed);
-  if (second === 0) {
-    return ["準備", { 30: "三十秒", 60: "一分鐘", 120: "二分鐘" }[length] + "一迴旋跑步跳"];
-  }
-  if (second < 3) return ["準備", ""];
-  if (second < 13) return ["預備倒數", String(13 - second)];
-  const remaining = length + 13 - second;
-  if (remaining <= 0) return ["收尾錄影", "停"];
-  const spoken = remaining === length ? "開始" : remaining <= 5 ? String(remaining) : "";
-  return [`計時中  ${String(remaining).padStart(2, "0")} 秒`, spoken];
+let jumpStart = null;
+let jumpStop = null;
+
+function showCue(phase, spoken) {
+  $("session-status").textContent = `${phase}  ${spoken}`.trim();
+  $("cue").textContent = spoken || phase;
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function drawSample(sample) {
@@ -232,25 +232,35 @@ function startRecord() {
   recorder.onstop = () => finishRecording().catch((error) => fail(error.message));
   recorder.start(1000);
   recording = true;
+  jumpStart = null;
+  jumpStop = null;
   const began = performance.now();
-  let lastSecond = -1;
+  const elapsedNow = () => (performance.now() - began) / 1000;
+  let closingSpoken = "";
   const tick = () => {
     if (cancelled) return;
-    const elapsed = (performance.now() - began) / 1000;
-    const second = Math.min(Math.floor(elapsed), 13 + duration);
-    if (second !== lastSecond) {
-      const [phase, spoken] = cueAt(second, duration);
-      $("session-status").textContent = `${phase}  ${spoken}`.trim();
-      $("cue").textContent = spoken || phase;
-      $("session-hint").textContent = "錄影中 · 只計「開始」到「停」之間完整的右腳起落。";
-      if (spoken) say(spoken);
-      lastSecond = second;
+    const elapsed = elapsedNow();
+    if (jumpStart == null) {
+      $("session-hint").textContent = "準備階段不計入。聽到「開始」後才計算這一段。";
+    } else {
+      const spoken = closingCue(elapsed, jumpStart, jumpStop);
+      const remaining = Math.max(0, jumpStop - elapsed);
+      $("session-status").textContent = spoken === "停"
+        ? "收尾錄影  停"
+        : `計時中  ${String(Math.ceil(remaining)).padStart(2, "0")} 秒`;
+      if (spoken) $("cue").textContent = spoken;
+      $("session-hint").textContent = "只計「開始」到「停」之間完整的右腳起落。";
+      if (spoken && spoken !== closingSpoken) {
+        say(spoken);
+        closingSpoken = spoken;
+      }
     }
     if (preview.readyState >= 2) {
       samples.push(readPose(preview, samples.length, elapsed));
     }
-    $("progress").value = Math.min(100, 100 * elapsed / (14 + duration));
-    if (elapsed >= 13 + duration + 1) {
+    const end = jumpStop == null ? duration + 12 : jumpStop + 1;
+    $("progress").value = Math.min(100, 100 * elapsed / end);
+    if (jumpStop != null && elapsed >= jumpStop + 1) {
       recorder.stop();
       return;
     }
@@ -258,6 +268,24 @@ function startRecord() {
   };
   if (frameId) cancelAnimationFrame(frameId);
   tick();
+  speakOpening(elapsedNow);
+}
+
+async function speakOpening(elapsedNow) {
+  showCue("準備", announcement(duration));
+  await speakAndWait(announcement(duration));
+  for (const word of OPENING) {
+    if (cancelled || !recording) return;
+    showCue(word === "開始" ? "開始" : "預備倒數", word);
+    say(word);
+    if (word === "開始") {
+      const window = scoredWindow(elapsedNow(), duration);
+      jumpStart = window.start;
+      jumpStop = window.stop;
+      return;
+    }
+    await wait(1000);
+  }
 }
 
 async function finishRecording() {
@@ -270,10 +298,14 @@ async function finishRecording() {
   stopStream();
   $("session-status").textContent = "錄影完成，正在整理次數…";
   const blob = new Blob(chunks, { type: recorder.mimeType || "video/mp4" });
+  if (jumpStart == null) {
+    fail("還沒聽到「開始」，這段準備不計入。");
+    return;
+  }
   await finish({
     name: "鏡頭錄影",
-    start: 13,
-    stop: 13 + duration,
+    start: jumpStart,
+    stop: jumpStop,
     baseline,
     shoe,
     samples,

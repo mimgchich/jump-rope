@@ -20,12 +20,34 @@ export function unlockVoice() {
   speechSynthesis.speak(utterance);
 }
 
+function utterance(text) {
+  const spoken = new SpeechSynthesisUtterance(text);
+  spoken.lang = "zh-TW";
+  const voice = chineseVoice();
+  if (voice) spoken.voice = voice;
+  return spoken;
+}
+
 export function say(text) {
   if (!enabled || !text || !("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = "zh-TW";
-  const voice = chineseVoice();
-  if (voice) utterance.voice = voice;
-  speechSynthesis.speak(utterance);
+  speechSynthesis.speak(utterance(text));
+}
+
+export function speakAndWait(text) {
+  if (!enabled || !text || !("speechSynthesis" in window)) return Promise.resolve();
+  speechSynthesis.cancel();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const spoken = utterance(text);
+    spoken.onend = finish;
+    spoken.onerror = finish;
+    speechSynthesis.speak(spoken);
+    setTimeout(finish, Math.min(8000, Math.max(1600, text.length * 280)));
+  });
 }
