@@ -1,0 +1,8 @@
+{
+  "name": "jump-rope-web",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.4.0"
+  }
+}

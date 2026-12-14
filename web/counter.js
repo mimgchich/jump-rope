@@ -1,0 +1,186 @@
+/** Running-step counter. Time is in seconds, image coordinates are fractions. */
+
+export const ALGORITHM = "running-v2";
+const MAX_GAP = 0.105;
+const HALF_WINDOW = 0.42;
+const MIN_SPACING = 0.18;
+
+export function calibration(samples) {
+  if (samples.length < 5 || samples.some((sample) => !sample.toe || sample.weak_toe)) {
+    return null;
+  }
+  const y = samples.map((sample) => sample.toe[1]);
+  if (Math.max(...y) - Math.min(...y) > 0.018) return null;
+  return median(y);
+}
+
+export function smooth(values) {
+  const padded = [values[0], ...values, values[values.length - 1]];
+  return values.map((_, i) => 0.2 * padded[i] + 0.6 * padded[i + 1] + 0.2 * padded[i + 2]);
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = (sorted.length - 1) * p / 100;
+  const lo = Math.floor(index);
+  const hi = Math.ceil(index);
+  if (lo === hi) return sorted[lo];
+  const weight = index - lo;
+  return sorted[lo] * (1 - weight) + sorted[hi] * weight;
+}
+
+function searchsorted(times, value, side = "left") {
+  let lo = 0;
+  let hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const before = side === "left" ? times[mid] < value : times[mid] <= value;
+    if (before) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function argmax(values, start, end) {
+  let best = start;
+  for (let i = start + 1; i < end; i++) {
+    if (values[i] > values[best]) best = i;
+  }
+  return best;
+}
+
+function* arcs(times, y, threshold) {
+  const candidates = [];
+  for (let p = 1; p < y.length - 1; p++) {
+    if (!(y[p] < y[p - 1] && y[p] <= y[p + 1])) continue;
+    const lo = searchsorted(times, times[p] - HALF_WINDOW);
+    const hi = searchsorted(times, times[p] + HALF_WINDOW, "right");
+    const lift = Math.min(Math.max(...y.slice(lo, p + 1)), Math.max(...y.slice(p, hi))) - y[p];
+    if (lift < 0.65 * threshold) continue;
+    if (Math.min(y[p - 1], y[p + 1]) - y[p] > 0.6 * lift) continue;
+    if (candidates.length && times[p] - times[candidates[candidates.length - 1]] < MIN_SPACING) {
+      if (y[p] < y[candidates[candidates.length - 1]]) candidates[candidates.length - 1] = p;
+    } else {
+      candidates.push(p);
+    }
+  }
+
+  for (let j = 0; j < candidates.length; j++) {
+    const p = candidates[j];
+    const lo = Math.max(searchsorted(times, times[p] - HALF_WINDOW), j ? candidates[j - 1] : 0);
+    const hi = Math.min(
+      searchsorted(times, times[p] + HALF_WINDOW, "right"),
+      j + 1 < candidates.length ? candidates[j + 1] : times.length,
+    );
+    const left = argmax(y, lo, p + 1);
+    const right = argmax(y, p, hi);
+    let lift = Math.min(y[left], y[right]) - y[p];
+    if (lift < 0.65 * threshold) continue;
+    const floor = [];
+    for (let i = left; i <= right; i++) {
+      const span = times[right] - times[left] || 1;
+      const weight = (times[i] - times[left]) / span;
+      floor.push(y[left] + weight * (y[right] - y[left]));
+    }
+    lift = floor[p - left] - y[p];
+    const contact = floor.map((level, i) => level - y[left + i] <= 0.14 * lift);
+    let takeoff = -1;
+    for (let i = 0; i < p - left; i++) {
+      if (contact[i]) takeoff = left + i + 1;
+    }
+    let landing = -1;
+    for (let i = p - left; i < contact.length; i++) {
+      if (contact[i]) {
+        landing = left + i;
+        break;
+      }
+    }
+    if (takeoff < 0 || landing < 0) continue;
+    if (times[landing] - times[takeoff - 1] >= 0.08) {
+      yield [takeoff, p, landing, floor[landing - left], lift];
+    }
+  }
+}
+
+function kneeConfirms(samples, apexTime, threshold) {
+  const visible = samples.filter((sample) => sample.knee_y != null);
+  if (visible.length < 3) return false;
+  const y = visible.map((sample) => sample.knee_y);
+  let top = 0;
+  for (let i = 1; i < y.length; i++) if (y[i] < y[top]) top = i;
+  if (Math.abs(visible[top].t - apexTime) > 0.08) return false;
+  return Math.min(Math.max(...y.slice(0, top + 1)), Math.max(...y.slice(top))) - y[top] >= threshold * 0.5;
+}
+
+export function wristCycles(window, hand) {
+  const points = window.map((sample) => sample[hand]);
+  if (points.some((point) => point == null) || points.length < 7) return null;
+  const y = smooth(points.map((point) => point[1]));
+  const lo = percentile(y, 5);
+  const hi = percentile(y, 95);
+  if (hi - lo < 0.008) return 0;
+  const z = y.map((value) => Math.min(1, Math.max(0, (value - lo) / (hi - lo))));
+  const turns = [];
+  for (const value of z) {
+    const side = value >= 0.72 ? 1 : value <= 0.28 ? 0 : null;
+    if (side != null && (!turns.length || turns[turns.length - 1] !== side)) turns.push(side);
+  }
+  if (turns.length < 2) return 0;
+  const strokes = turns.length - 1 + Math.abs(z[0] - turns[0]) + Math.abs(z[z.length - 1] - turns[turns.length - 1]);
+  return Math.trunc((strokes + 0.55) / 2);
+}
+
+export function count(samples, baseline, shoe, start, stop) {
+  if (!samples.length) return [];
+  const times = samples.map((sample) => sample.t);
+  if (times.some((time) => !Number.isFinite(time)) || times.some((time, i) => i && time <= times[i - 1])
+      || !(shoe > 0) || !(stop > start)) {
+    throw new Error("時間或最小起伏設定無效");
+  }
+  const y = samples.map((sample) => (sample.toe ? sample.toe[1] : Number.NaN));
+  const known = y.flatMap((value, index) => (Number.isFinite(value) ? [index] : []));
+  const breaks = [];
+  for (let i = 1; i < known.length; i++) {
+    if (times[known[i]] - times[known[i - 1]] > MAX_GAP) breaks.push(i);
+  }
+  const groups = [];
+  let offset = 0;
+  for (const cut of [...breaks, known.length]) {
+    const ids = known.slice(offset, cut);
+    offset = cut;
+    if (ids.length < 4) continue;
+    let previous = Math.max(ids[0], searchsorted(times, start));
+    const segmentTimes = ids.map((index) => times[index]);
+    const segmentY = smooth(ids.map((index) => y[index]));
+    for (const [a, p, b, ground, lift] of arcs(segmentTimes, segmentY, shoe)) {
+      const takeoff = ids[a];
+      const end = ids[b];
+      if (times[takeoff] < start || times[end] >= stop) continue;
+      const begin = Math.max(previous, searchsorted(times, times[takeoff] - 0.6));
+      const window = samples.slice(begin, end + 1);
+      let reason = lift < shoe ? "起伏高度偏小" : "";
+      const arc = samples.slice(ids[a - 1], end + 1);
+      const weak = arc.some((sample) => sample.weak_toe);
+      const assisted = weak && kneeConfirms(arc, times[ids[p]], shoe);
+      if (weak && !assisted) reason = "腳尖不清，右膝未能確認";
+      groups.push({
+        begin,
+        takeoff,
+        end,
+        left_cycles: wristCycles(window, "left"),
+        right_cycles: wristCycles(window, "right"),
+        reason,
+        ground,
+        assisted,
+      });
+      previous = end;
+    }
+  }
+  return groups;
+}

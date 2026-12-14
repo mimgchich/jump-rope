@@ -1,0 +1,522 @@
+import { calibration, count } from "./counter.js";
+import { loadPose, readPose, resetPoseClock } from "./pose.js";
+import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
+import { say, setVoiceEnabled, unlockVoice } from "./voice.js";
+
+const $ = (id) => document.getElementById(id);
+const home = $("home");
+const session = $("session");
+const results = $("results");
+const preview = $("preview");
+const replay = $("replay");
+const overlay = $("overlay");
+
+let duration = 30;
+let shoe = 0.015;
+let offset = 0;
+let stream = null;
+let recorder = null;
+let chunks = [];
+let samples = [];
+let recent = [];
+let baseline = null;
+let recording = false;
+let cancelled = false;
+let frameId = 0;
+let current = null;
+let selected = 0;
+let replayUrl = "";
+
+function show(page) {
+  home.hidden = page !== "home";
+  session.hidden = page !== "session";
+  results.hidden = page !== "results";
+}
+
+function banner(text) {
+  $("banner").hidden = !text;
+  $("banner").textContent = text || "";
+}
+
+function settings() {
+  duration = Number(document.querySelector("input[name=duration]:checked").value);
+  shoe = Number($("shoe").value) / 100;
+  offset = Number($("offset").value);
+  if (!(shoe >= 0.002 && shoe <= 0.1 && offset >= 0)) {
+    throw new Error("最小起伏請填 0.2 至 10，起算秒數請填非負數。");
+  }
+}
+
+function cueAt(elapsed, length) {
+  const second = Math.floor(elapsed);
+  if (second === 0) {
+    return ["準備", { 30: "三十秒", 60: "一分鐘", 120: "二分鐘" }[length] + "一迴旋跑步跳"];
+  }
+  if (second < 3) return ["準備", ""];
+  if (second < 13) return ["預備倒數", String(13 - second)];
+  const remaining = length + 13 - second;
+  if (remaining <= 0) return ["收尾錄影", "停"];
+  const spoken = remaining === length ? "開始" : remaining <= 5 ? String(remaining) : "";
+  return [`計時中  ${String(remaining).padStart(2, "0")} 秒`, spoken];
+}
+
+function drawSample(sample) {
+  const ctx = overlay.getContext("2d");
+  overlay.width = preview.videoWidth || 360;
+  overlay.height = preview.videoHeight || 640;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  if (!sample) return;
+  const marks = [
+    [sample.toe, "#6effbd"],
+    [sample.left, "#62c6ff"],
+    [sample.right, "#ffc663"],
+  ];
+  for (const [point, color] of marks) {
+    if (!point) continue;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(point[0] * overlay.width, point[1] * overlay.height, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (baseline != null) {
+    ctx.strokeStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(0, baseline * overlay.height);
+    ctx.lineTo(overlay.width, baseline * overlay.height);
+    ctx.stroke();
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, (baseline - shoe) * overlay.height);
+    ctx.lineTo(overlay.width, (baseline - shoe) * overlay.height);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
+function stopStream() {
+  if (frameId) cancelAnimationFrame(frameId);
+  frameId = 0;
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  preview.srcObject = null;
+}
+
+function fail(message) {
+  stopStream();
+  recording = false;
+  show("home");
+  banner(message);
+  say("");
+}
+
+async function refreshHistory() {
+  const runs = await listRuns();
+  $("history").replaceChildren();
+  $("history-empty").hidden = runs.length > 0;
+  for (const run of runs) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `${run.created} · ${run.duration.toFixed(1)} 秒 · 右腳 ${run.counted} 次`;
+    button.addEventListener("click", () => openRun(run.id));
+    item.append(button);
+    $("history").append(item);
+  }
+}
+
+function percentile(values, p) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = (sorted.length - 1) * p / 100;
+  const lo = Math.floor(index);
+  const hi = Math.ceil(index);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] * (1 - (index - lo)) + sorted[hi] * (index - lo);
+}
+
+async function finish(run) {
+  const toes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && sample.toe);
+  if (toes.length < 5) throw new Error("右腳尖定位不足。請固定鏡頭，讓全身與鞋尖入鏡。");
+  if (run.baseline == null) {
+    const still = run.samples.filter((sample) => sample.t >= run.start - 0.6 && sample.t < run.start);
+    run.baseline = calibration(still);
+    if (run.baseline == null) run.baseline = percentile(toes.map((sample) => sample.toe[1]), 94);
+  }
+  run.groups = count(run.samples, run.baseline, run.shoe, run.start, run.stop);
+  let id = null;
+  try {
+    id = await saveRun(run);
+  } catch (error) {
+    banner("這次次數已算出，但手機儲存失敗，因此不能回放或留下紀錄。");
+  }
+  await openRun(id, run, true);
+}
+
+async function openCamera() {
+  banner("");
+  unlockVoice();
+  try {
+    settings();
+  } catch (error) {
+    banner(error.message);
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    banner("這個瀏覽器不能開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
+    return;
+  }
+  show("session");
+  $("start-record").hidden = false;
+  $("start-record").disabled = true;
+  $("session-status").textContent = "正在載入模型與鏡頭…";
+  $("cue").textContent = "";
+  $("progress").value = 0;
+  cancelled = false;
+  recording = false;
+  samples = [];
+  recent = [];
+  baseline = null;
+  try {
+    await loadPose();
+    resetPoseClock();
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    preview.srcObject = stream;
+    await preview.play();
+  } catch (error) {
+    fail(error.name === "NotAllowedError"
+      ? "需要允許相機權限，才能在頁面裡錄影。你仍可從相簿選影片。"
+      : error.name === "NotFoundError"
+        ? "找不到可用鏡頭。請確認相機權限，或從相簿選影片。"
+        : "無法開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
+    return;
+  }
+  $("session-status").textContent = "等候右腳尖定位…";
+  const loop = () => {
+    if (cancelled || !stream) return;
+    if (preview.readyState >= 2) {
+      const sample = readPose(preview, frameId, performance.now() / 1000);
+      recent.push(sample);
+      if (recent.length > 8) recent.shift();
+      const ready = calibration(recent);
+      if (!recording) {
+        baseline = ready;
+        $("start-record").disabled = ready == null;
+        $("session-status").textContent = ready == null ? "請重新站穩，確認右腳尖在畫面內" : "定位完成";
+        if (ready != null && $("session-hint").dataset.said !== "1") {
+          say("定位完成");
+          $("session-hint").dataset.said = "1";
+        }
+        if (ready == null) $("session-hint").dataset.said = "";
+      }
+      drawSample(sample);
+    }
+    frameId = requestAnimationFrame(loop);
+  };
+  loop();
+}
+
+function startRecord() {
+  if (!baseline || recording) return;
+  if (!window.MediaRecorder) {
+    banner("這個瀏覽器不能在頁面裡錄影。請改從相簿選已拍好的影片。");
+    return;
+  }
+  unlockVoice();
+  const mime = MediaRecorder.isTypeSupported("video/mp4") ? "video/mp4" : "";
+  chunks = [];
+  samples = [];
+  recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  recorder.ondataavailable = (event) => {
+    if (event.data?.size) chunks.push(event.data);
+  };
+  recorder.onstop = () => finishRecording().catch((error) => fail(error.message));
+  recorder.start(1000);
+  recording = true;
+  $("start-record").disabled = true;
+  const began = performance.now();
+  let lastSecond = -1;
+  const tick = () => {
+    if (cancelled) return;
+    const elapsed = (performance.now() - began) / 1000;
+    const second = Math.min(Math.floor(elapsed), 13 + duration);
+    if (second !== lastSecond) {
+      const [phase, spoken] = cueAt(second, duration);
+      $("session-status").textContent = `${phase}  ${spoken}`.trim();
+      $("cue").textContent = spoken || phase;
+      $("session-hint").textContent = "錄影中 · 只計「開始」到「停」之間完整的右腳起落。";
+      if (spoken) say(spoken);
+      lastSecond = second;
+    }
+    if (preview.readyState >= 2) {
+      samples.push(readPose(preview, samples.length, elapsed));
+    }
+    $("progress").value = Math.min(100, 100 * elapsed / (14 + duration));
+    if (elapsed >= 13 + duration + 1) {
+      recorder.stop();
+      return;
+    }
+    frameId = requestAnimationFrame(tick);
+  };
+  if (frameId) cancelAnimationFrame(frameId);
+  tick();
+}
+
+async function finishRecording() {
+  recording = false;
+  if (cancelled) {
+    stopStream();
+    show("home");
+    return;
+  }
+  stopStream();
+  $("session-status").textContent = "錄影完成，正在整理次數…";
+  const blob = new Blob(chunks, { type: recorder.mimeType || "video/mp4" });
+  await finish({
+    name: "鏡頭錄影",
+    start: 13,
+    stop: 13 + duration,
+    baseline,
+    shoe,
+    samples,
+    groups: [],
+    video: blob,
+  });
+}
+
+function waitFor(video, event) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      video.removeEventListener(event, ok);
+      video.removeEventListener("error", bad);
+      reject(new Error("影片讀取逾時。請改選手機相簿裡可播放的影片。"));
+    }, 8000);
+    const ok = () => {
+      clearTimeout(timer);
+      video.removeEventListener(event, ok);
+      video.removeEventListener("error", bad);
+      resolve();
+    };
+    const bad = () => {
+      clearTimeout(timer);
+      video.removeEventListener(event, ok);
+      video.removeEventListener("error", bad);
+      reject(new Error("影片無法解碼。請改選手機相簿裡的影片。"));
+    };
+    video.addEventListener(event, ok, { once: true });
+    video.addEventListener("error", bad, { once: true });
+  });
+}
+
+async function analyzeFile(file) {
+  banner("");
+  unlockVoice();
+  try {
+    settings();
+  } catch (error) {
+    banner(error.message);
+    return;
+  }
+  if (!file || !file.type.startsWith("video/")) {
+    banner("請選擇一段影片。");
+    return;
+  }
+  show("session");
+  $("start-record").hidden = true;
+  $("session-status").textContent = "正在載入模型與影片…";
+  $("session-hint").textContent = "正在這支手機裡逐格分析，影片不會上傳。";
+  $("cue").textContent = "";
+  cancelled = false;
+  const url = URL.createObjectURL(file);
+  preview.srcObject = null;
+  preview.src = url;
+  preview.muted = true;
+  try {
+    await loadPose();
+    resetPoseClock();
+    if (preview.readyState < 1) await waitFor(preview, "loadedmetadata");
+    if (offset >= preview.duration) throw new Error("起算時間超出影片，請調整起算秒數。");
+    const start = offset;
+    const stop = Math.min(offset + duration, preview.duration);
+    const from = Math.max(0, start - 0.8);
+    const collected = [];
+    const until = Math.min(preview.duration, stop + 1);
+    const step = 1 / 30;
+    for (let t = from; t <= until + 0.001; t += step) {
+      if (cancelled) break;
+      const target = Math.min(t, preview.duration);
+      if (Math.abs(preview.currentTime - target) > 0.001) {
+        preview.currentTime = target;
+        await waitFor(preview, "seeked");
+      }
+      const at = preview.currentTime;
+      if (!collected.length || at > collected[collected.length - 1].t) {
+        collected.push(readPose(preview, collected.length, at));
+      }
+      $("session-status").textContent = `分析影片 · ${at.toFixed(1)} / ${until.toFixed(1)} 秒`;
+      $("progress").value = Math.min(100, 100 * at / Math.max(until, 0.001));
+    }
+    if (cancelled) {
+      URL.revokeObjectURL(url);
+      show("home");
+      return;
+    }
+    await finish({
+      name: file.name || "相簿影片",
+      start,
+      stop,
+      baseline: null,
+      shoe,
+      samples: collected,
+      groups: [],
+      video: file,
+    });
+  } catch (error) {
+    fail(error.message || "無法完成分析。");
+  } finally {
+    preview.removeAttribute("src");
+    preview.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function outcomes(run, reviews) {
+  return run.groups.map((group, index) => reviews[index] ?? !group.reason);
+}
+
+function drawTraces(run, group) {
+  const canvas = $("traces");
+  const ctx = canvas.getContext("2d");
+  canvas.width = canvas.clientWidth || 360;
+  canvas.height = 120;
+  ctx.fillStyle = "#102b37";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!group) return;
+  const slice = run.samples.slice(group.begin, group.end + 1);
+  const series = [
+    [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
+    [slice.map((sample) => sample.left?.[1]), "#62c6ff"],
+    [slice.map((sample) => sample.right?.[1]), "#ffc663"],
+  ];
+  series.forEach(([values, color], row) => {
+    const known = values.filter((value) => value != null);
+    if (known.length < 2) return;
+    const min = Math.min(...known);
+    const max = Math.max(...known);
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    values.forEach((value, index) => {
+      if (value == null) return;
+      const x = 8 + (canvas.width - 16) * index / Math.max(values.length - 1, 1);
+      const y = 12 + row * 36 + 28 * (max === min ? 0.5 : (value - min) / (max - min));
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  });
+}
+
+function renderResults() {
+  const { run, reviews } = current;
+  const ok = outcomes(run, reviews);
+  const counted = ok.filter(Boolean).length;
+  $("score-total").textContent = String(run.groups.length);
+  $("score-counted").textContent = String(counted);
+  $("score-held").textContent = String(run.groups.length - counted);
+  const active = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop);
+  const coverage = active.filter((sample) => sample.toe).length / Math.max(active.length, 1);
+  $("coverage").textContent = `右腳尖可見率 ${Math.round(coverage * 100)}% · ${coverage < 0.9 ? "可能漏計，請覆核" : "點選組別查看曲線"}`;
+  $("groups").replaceChildren();
+  run.groups.forEach((group, index) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    const kept = ok[index];
+    button.className = kept ? "kept" : "held";
+    const status = kept ? "計入" : reviews[index] === false || group.reason ? "未計入" : "待確認";
+    button.textContent = `#${String(index + 1).padStart(3, "0")}  ${run.samples[group.end].t.toFixed(2)} 秒  ${status}`;
+    button.addEventListener("click", () => {
+      selected = index;
+      renderResults();
+    });
+    item.append(button);
+    $("groups").append(item);
+  });
+  const group = run.groups[selected];
+  if (!group) {
+    $("group-detail").textContent = "沒有辨識到完整的右腳起落。請檢查入鏡範圍、起算時間及最小起伏。";
+    drawTraces(run, null);
+    return counted;
+  }
+  const left = group.left_cycles ?? "？";
+  const right = group.right_cycles ?? "？";
+  $("group-detail").textContent = `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "計入"}`;
+  drawTraces(run, group);
+  replay.currentTime = run.samples[group.begin].t;
+  return counted;
+}
+
+async function openRun(id, fallback = null, announce = false) {
+  stopStream();
+  let run = fallback;
+  let reviews = {};
+  if (id != null) {
+    const loaded = await loadRun(id);
+    run = loaded.run;
+    reviews = loaded.reviews;
+  }
+  current = { id, run, reviews };
+  selected = 0;
+  if (replayUrl) URL.revokeObjectURL(replayUrl);
+  replayUrl = run.video ? URL.createObjectURL(run.video) : "";
+  replay.src = replayUrl;
+  show("results");
+  const counted = renderResults();
+  const text = `右腳計入 ${counted} 次`;
+  $("result-voice").textContent = text;
+  if (announce) say(text);
+}
+
+async function review(ok) {
+  if (!current?.run.groups.length) return;
+  current.reviews[selected] = ok;
+  if (current.id != null) await saveReview(current.id, selected, ok);
+  renderResults();
+  await refreshHistory();
+}
+
+$("voice").addEventListener("change", (event) => setVoiceEnabled(event.target.checked));
+$("open-camera").addEventListener("click", openCamera);
+$("start-record").addEventListener("click", startRecord);
+$("cancel").addEventListener("click", () => {
+  cancelled = true;
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+  stopStream();
+  preview.pause();
+  show("home");
+  say("");
+});
+$("album").addEventListener("change", (event) => {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (file) analyzeFile(file);
+});
+$("back-home").addEventListener("click", async () => {
+  replay.pause();
+  show("home");
+  await refreshHistory();
+});
+$("accept").addEventListener("click", () => review(true));
+$("reject").addEventListener("click", () => review(false));
+$("slow").addEventListener("click", () => {
+  const group = current?.run.groups[selected];
+  if (!group) return;
+  replay.playbackRate = 0.25;
+  replay.currentTime = current.run.samples[group.begin].t;
+  replay.play();
+});
+
+refreshHistory().catch(() => {
+  $("history-empty").textContent = "這支瀏覽器目前不能保存紀錄。";
+});

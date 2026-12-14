@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+data/
+models/*.part
+models/*.task
+web/node_modules/
+*.mp4
+*.mov
+*.avi
+!web/models/*.task
