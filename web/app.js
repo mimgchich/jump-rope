@@ -462,7 +462,7 @@ function renderResults() {
     button.type = "button";
     const kept = ok[index];
     button.className = kept ? "kept" : "held";
-    const status = kept ? "計入" : reviews[index] === false || group.reason ? "未計入" : "待確認";
+    const status = kept ? "成功" : reviews[index] === false || group.reason ? "失敗" : "待確認";
     button.textContent = `#${String(index + 1).padStart(3, "0")}  ${run.samples[group.end].t.toFixed(2)} 秒  ${status}`;
     button.addEventListener("click", () => {
       selected = index;
@@ -479,7 +479,7 @@ function renderResults() {
   }
   const left = group.left_cycles ?? "？";
   const right = group.right_cycles ?? "？";
-  $("group-detail").textContent = `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "計入"}`;
+  $("group-detail").textContent = `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}`;
   drawTraces(run, group);
   replay.currentTime = run.samples[group.begin].t;
   return counted;
@@ -501,7 +501,7 @@ async function openRun(id, fallback = null, announce = false) {
   replay.src = replayUrl;
   show("results");
   const counted = renderResults();
-  const text = `右腳計入 ${counted} 次`;
+  const text = `右腳成功 ${counted} 次`;
   $("result-voice").textContent = text;
   if (announce) say(text);
 }
