@@ -165,8 +165,6 @@ async function openCamera() {
     return;
   }
   show("session");
-  $("start-record").hidden = false;
-  $("start-record").disabled = true;
   $("session-status").textContent = "正在載入模型與鏡頭…";
   $("cue").textContent = "";
   $("progress").value = 0;
@@ -201,14 +199,14 @@ async function openCamera() {
       if (recent.length > 8) recent.shift();
       const ready = calibration(recent);
       if (!recording) {
-        baseline = ready;
-        $("start-record").disabled = ready == null;
-        $("session-status").textContent = ready == null ? "請重新站穩，確認右腳尖在畫面內" : "定位完成";
-        if (ready != null && $("session-hint").dataset.said !== "1") {
-          say("定位完成");
-          $("session-hint").dataset.said = "1";
+        if (ready == null) {
+          $("session-status").textContent = "請重新站穩，確認右腳尖在畫面內";
+        } else {
+          baseline = ready;
+          drawSample(sample);
+          startRecord();
+          return;
         }
-        if (ready == null) $("session-hint").dataset.said = "";
       }
       drawSample(sample);
     }
@@ -234,7 +232,6 @@ function startRecord() {
   recorder.onstop = () => finishRecording().catch((error) => fail(error.message));
   recorder.start(1000);
   recording = true;
-  $("start-record").disabled = true;
   const began = performance.now();
   let lastSecond = -1;
   const tick = () => {
@@ -323,7 +320,6 @@ async function analyzeFile(file) {
     return;
   }
   show("session");
-  $("start-record").hidden = true;
   $("session-status").textContent = "正在載入模型與影片…";
   $("session-hint").textContent = "正在這支手機裡逐格分析，影片不會上傳。";
   $("cue").textContent = "";
@@ -488,7 +484,6 @@ async function review(ok) {
 
 $("voice").addEventListener("change", (event) => setVoiceEnabled(event.target.checked));
 $("open-camera").addEventListener("click", openCamera);
-$("start-record").addEventListener("click", startRecord);
 $("cancel").addEventListener("click", () => {
   cancelled = true;
   if (recorder && recorder.state !== "inactive") recorder.stop();
