@@ -27,6 +27,7 @@ let frameId = 0;
 let current = null;
 let selected = 0;
 let replayUrl = "";
+let replayWatch = 0;
 
 function show(page) {
   home.hidden = page !== "home";
@@ -445,6 +446,24 @@ function drawTraces(run, group) {
   });
 }
 
+function failureReason(group, review) {
+  if (review === false) return group.reason ? `${group.reason}；人工確認失敗` : "人工確認失敗";
+  return group.reason || "未達成功條件";
+}
+
+function syncReplayButton(run) {
+  const button = $("replay-group");
+  if (!run?.groups.length) {
+    button.hidden = true;
+    return;
+  }
+  button.hidden = false;
+  button.disabled = !replayUrl;
+  button.textContent = replayUrl
+    ? `重播第 ${selected + 1} 組影片`
+    : "這次沒有可重播的影片";
+}
+
 function renderResults() {
   const { run, reviews } = current;
   const ok = outcomes(run, reviews);
@@ -463,7 +482,8 @@ function renderResults() {
     const kept = ok[index];
     button.className = kept ? "kept" : "held";
     const status = kept ? "成功" : reviews[index] === false || group.reason ? "失敗" : "待確認";
-    button.textContent = `#${String(index + 1).padStart(3, "0")}  ${run.samples[group.end].t.toFixed(2)} 秒  ${status}`;
+    const reason = kept ? "" : ` · ${failureReason(group, reviews[index])}`;
+    button.textContent = `#${String(index + 1).padStart(3, "0")}  ${run.samples[group.end].t.toFixed(2)} 秒  ${status}${reason}`;
     button.addEventListener("click", () => {
       selected = index;
       renderResults();
@@ -471,15 +491,21 @@ function renderResults() {
     item.append(button);
     $("groups").append(item);
   });
+  syncReplayButton(run);
   const group = run.groups[selected];
+  const detail = $("group-detail");
   if (!group) {
-    $("group-detail").textContent = "沒有辨識到完整的右腳起落。請檢查入鏡範圍、起算時間及最小起伏。";
+    detail.classList.remove("failed");
+    detail.textContent = "沒有辨識到完整的右腳起落。請檢查入鏡範圍、起算時間及最小起伏。";
     drawTraces(run, null);
     return counted;
   }
   const left = group.left_cycles ?? "？";
   const right = group.right_cycles ?? "？";
-  $("group-detail").textContent = `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}`;
+  const kept = ok[selected];
+  const reason = kept ? "" : `失敗原因：${failureReason(group, reviews[selected])}。`;
+  detail.classList.toggle("failed", !kept);
+  detail.textContent = `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}。${reason}`;
   drawTraces(run, group);
   replay.currentTime = run.samples[group.begin].t;
   return counted;
@@ -531,6 +557,7 @@ $("album").addEventListener("change", (event) => {
 });
 $("back-home").addEventListener("click", async () => {
   replay.pause();
+  stopReplayWatch();
   show("home");
   await refreshHistory();
 });
@@ -542,6 +569,32 @@ $("slow").addEventListener("click", () => {
   replay.playbackRate = 0.25;
   replay.currentTime = current.run.samples[group.begin].t;
   replay.play();
+});
+function stopReplayWatch() {
+  if (replayWatch) cancelAnimationFrame(replayWatch);
+  replayWatch = 0;
+}
+
+$("replay-group").addEventListener("click", () => {
+  const group = current?.run.groups[selected];
+  if (!group || !replayUrl) return;
+  stopReplayWatch();
+  replay.pause();
+  replay.playbackRate = 1;
+  const begin = current.run.samples[group.begin].t;
+  const stopAt = current.run.samples[group.end].t;
+  replay.currentTime = begin;
+  const watch = () => {
+    if (replay.currentTime < stopAt) {
+      replayWatch = requestAnimationFrame(watch);
+      return;
+    }
+    replay.pause();
+    replay.currentTime = stopAt;
+    replayWatch = 0;
+  };
+  replay.play();
+  replayWatch = requestAnimationFrame(watch);
 });
 
 refreshHistory().catch(() => {

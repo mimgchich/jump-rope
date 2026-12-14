@@ -161,8 +161,14 @@ progress { width: 100%; margin-top: 0.7rem; }
   background: #fff4f2;
   color: var(--red);
 }
-.held { color: var(--red); }
-.kept { color: var(--teal); }
+.history button.held { color: var(--red); }
+.history button.kept { color: var(--teal); }
+#replay-group {
+  border-radius: 0;
+  background: #1b3d4a;
+  color: white;
+}
+#group-detail.failed { color: var(--red); }
 
 @media (min-width: 48rem) {
   .page { padding-top: 1.25rem; }
