@@ -570,30 +570,49 @@ $("slow").addEventListener("click", () => {
   replay.currentTime = current.run.samples[group.begin].t;
   replay.play();
 });
+
+let replayStartHandler = null;
+
+function playReplay() {
+  const started = replay.play();
+  if (started && typeof started.catch === "function") started.catch(() => {});
+}
+
 function stopReplayWatch() {
   if (replayWatch) cancelAnimationFrame(replayWatch);
   replayWatch = 0;
+  if (replayStartHandler) {
+    replay.removeEventListener("seeked", replayStartHandler);
+    replayStartHandler = null;
+  }
 }
 
 $("replay-group").addEventListener("click", () => {
   const group = current?.run.groups[selected];
   if (!group || !replayUrl) return;
   stopReplayWatch();
-  replay.pause();
   replay.playbackRate = 1;
   const begin = current.run.samples[group.begin].t;
   const stopAt = current.run.samples[group.end].t;
-  replay.currentTime = begin;
+  const startLimit = Math.min(begin + 0.25, (begin + stopAt) / 2);
+  let sawStart = !replay.seeking && replay.currentTime <= startLimit;
+  replayStartHandler = () => {
+    if (sawStart || replay.currentTime > startLimit) return;
+    sawStart = true;
+    playReplay();
+  };
+  replay.addEventListener("seeked", replayStartHandler);
   const watch = () => {
-    if (replay.currentTime < stopAt) {
+    if (!replay.seeking && replay.currentTime <= startLimit) sawStart = true;
+    if (!sawStart || replay.seeking || replay.currentTime < stopAt) {
       replayWatch = requestAnimationFrame(watch);
       return;
     }
     replay.pause();
-    replay.currentTime = stopAt;
-    replayWatch = 0;
+    stopReplayWatch();
   };
-  replay.play();
+  if (Math.abs(replay.currentTime - begin) > 0.01) replay.currentTime = begin;
+  playReplay();
   replayWatch = requestAnimationFrame(watch);
 });
 
