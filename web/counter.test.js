@@ -157,6 +157,37 @@ test("a landing is a failure when the wait until the next landing is obviously s
   assert.ok(groups.filter((group) => !group.reason).length >= groups.length - 1);
 });
 
+test("fast alternating landings keep both feet instead of dropping about half", () => {
+  const samples = bothSeries({ leftEvery: 12, rightEvery: 12, leftShift: 6, frames: 150 });
+  const groups = countLandings(samples, 0.015, 0.15, 2.2);
+  const left = groups.filter((group) => group.foot === "left").length;
+  const right = groups.filter((group) => group.foot === "right").length;
+  assert.ok(left >= 6, `left ${left}`);
+  assert.ok(right >= 6, `right ${right}`);
+  assert.ok(Math.abs(left - right) <= 2);
+  assert.equal(groups.filter((group) => group.reason.includes("雙腳同時落地")).length, 0);
+});
+
+test("both feet landing together are failures and alternating landings are not", () => {
+  const together = countLandings(bothSeries({ leftShift: 0, frames: 120 }), 0.02, 0.2, 1.8);
+  assert.ok(together.length >= 4);
+  assert.ok(together.every((group) => group.reason.includes("雙腳同時落地")));
+  const alternating = countLandings(bothSeries({ frames: 120 }), 0.02, 0.2, 1.8);
+  assert.equal(alternating.filter((group) => group.reason.includes("雙腳同時落地")).length, 0);
+  assert.ok(alternating.some((group) => group.reason === ""));
+});
+
+test("a foot is still counted from the ankle when the toe is missing", () => {
+  const samples = bothSeries({ frames: 120 }).map((sample) => ({
+    ...sample,
+    left_toe: null,
+    left_ankle: sample.left_toe,
+  }));
+  const groups = countLandings(samples, 0.02, 0.2, 1.8);
+  assert.ok(groups.some((group) => group.foot === "left"));
+  assert.ok(groups.some((group) => group.foot === "right"));
+});
+
 test("both-foot calibration needs both toes stable", () => {
   const still = bothSeries({ frames: 8 }).map((sample) => ({
     ...sample,

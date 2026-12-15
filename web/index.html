@@ -84,17 +84,34 @@
         <h1 id="result-title">右腳計次</h1>
         <button id="back-home" type="button">回主選單</button>
       </div>
-      <div class="scores">
+      <div class="scores" id="score-single">
         <p><strong id="score-total">0</strong><span>候選</span></p>
         <p><strong id="score-counted">0</strong><span>成功</span></p>
         <p><strong id="score-held">0</strong><span>失敗</span></p>
+      </div>
+      <div id="score-both" class="split-scores" hidden>
+        <p class="split-title">成功</p>
+        <div class="scores">
+          <p><strong id="ok-left">0</strong><span>左腳成功</span></p>
+          <p><strong id="ok-right">0</strong><span>右腳成功</span></p>
+          <p><strong id="ok-total">0</strong><span>共成功</span></p>
+        </div>
+        <p class="split-title failed-title">失敗</p>
+        <div class="scores">
+          <p><strong id="bad-left">0</strong><span>左腳失敗</span></p>
+          <p><strong id="bad-right">0</strong><span>右腳失敗</span></p>
+          <p><strong id="bad-total">0</strong><span>共失敗</span></p>
+        </div>
       </div>
       <p id="coverage" class="note"></p>
       <p id="result-voice" class="status" aria-live="polite"></p>
     </section>
     <section class="stage">
       <button id="replay-group" type="button">重播第 1 組影片</button>
-      <video id="replay" playsinline controls></video>
+      <div class="film">
+        <video id="replay" playsinline controls></video>
+        <canvas id="marks"></canvas>
+      </div>
       <canvas id="traces" width="360" height="120"></canvas>
     </section>
     <section class="card">
@@ -109,6 +126,6 @@
   </main>
 
   <p id="banner" class="banner" role="status" hidden></p>
-  <script type="module" src="./app.js?v=both-1"></script>
+  <script type="module" src="./app.js?v=both-2"></script>
 </body>
 </html>

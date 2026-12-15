@@ -12,6 +12,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
@@ -151,8 +152,18 @@ video, canvas, #overlay {
 }
 .scores strong { display: block; font-size: 1.5rem; }
 .scores span { color: var(--sub); font-size: 0.85rem; }
-#score-counted { color: var(--teal); }
-#score-held { color: var(--red); }
+#score-counted, #ok-left, #ok-right, #ok-total { color: var(--teal); }
+#score-held, #bad-left, #bad-right, #bad-total { color: var(--red); }
+.split-title { margin: 0.7rem 0 0.35rem; font-weight: 700; }
+.failed-title { color: var(--red); }
+.film { position: relative; }
+.film canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 progress { width: 100%; margin-top: 0.7rem; }
 .banner {
   position: sticky;

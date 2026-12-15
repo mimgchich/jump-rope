@@ -8,6 +8,13 @@ const MIN_SPACING = 0.18;
 export const BOTH_ALGORITHM = "both-land-v1";
 const SLOW_RATIO = 1.75;
 const SLOW_EXTRA = 0.12;
+const TOGETHER = 0.08;
+
+export function footPoint(sample, side) {
+  if (!sample) return null;
+  if (side === "left") return sample.left_foot || sample.left_toe || sample.left_ankle || null;
+  return sample.right_foot || sample.toe || sample.right_ankle || null;
+}
 
 export function calibration(samples) {
   if (samples.length < 5 || samples.some((sample) => !sample.toe || sample.weak_toe)) {
@@ -19,13 +26,17 @@ export function calibration(samples) {
 }
 
 export function calibrationBoth(samples) {
-  if (samples.length < 5 || samples.some((sample) => (
-    !sample.toe || sample.weak_toe || !sample.left_toe || sample.left_weak
+  if (samples.length < 5 || samples.some((sample) => !footPoint(sample, "left") || !footPoint(sample, "right"))) {
+    return null;
+  }
+  if (samples.some((sample) => (
+    (sample.weak_toe && !sample.right_ankle && !sample.right_foot)
+    || (sample.left_weak && !sample.left_ankle && !sample.left_foot)
   ))) {
     return null;
   }
-  const right = samples.map((sample) => sample.toe[1]);
-  const left = samples.map((sample) => sample.left_toe[1]);
+  const right = samples.map((sample) => footPoint(sample, "right")[1]);
+  const left = samples.map((sample) => footPoint(sample, "left")[1]);
   if (Math.max(...right) - Math.min(...right) > 0.018) return null;
   if (Math.max(...left) - Math.min(...left) > 0.018) return null;
   return { left: median(left), right: median(right) };
@@ -202,9 +213,12 @@ export function count(samples, baseline, shoe, start, stop) {
   return groups;
 }
 
-function footLandings(samples, key, shoe, start, stop) {
+function footLandings(samples, side, shoe, start, stop) {
   const times = samples.map((sample) => sample.t);
-  const y = samples.map((sample) => (sample[key] ? sample[key][1] : Number.NaN));
+  const y = samples.map((sample) => {
+    const point = footPoint(sample, side);
+    return point ? point[1] : Number.NaN;
+  });
   const known = y.flatMap((value, index) => (Number.isFinite(value) ? [index] : []));
   const breaks = [];
   for (let i = 1; i < known.length; i++) {
@@ -236,8 +250,8 @@ export function countLandings(samples, shoe, start, stop) {
     throw new Error("時間或最小起伏設定無效");
   }
   const found = [
-    ...footLandings(samples, "left_toe", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
-    ...footLandings(samples, "toe", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
+    ...footLandings(samples, "left", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
+    ...footLandings(samples, "right", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
   ].sort((a, b) => times[a.end] - times[b.end] || a.foot.localeCompare(b.foot));
   const groups = found.map((item, index) => ({
     begin: index ? found[index - 1].end : item.takeoff,
@@ -250,14 +264,35 @@ export function countLandings(samples, shoe, start, stop) {
     ground: item.ground,
     assisted: false,
   }));
-  const gaps = groups.slice(0, -1).map((group, index) => times[groups[index + 1].end] - times[group.end]);
-  if (gaps.length >= 3) {
-    const typical = median(gaps);
-    gaps.forEach((gap, index) => {
-      if (gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA) {
-        groups[index].reason = "落地後到下一次落地明顯變慢";
+  const together = new Set();
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const gap = times[groups[j].end] - times[groups[i].end];
+      if (gap > TOGETHER) break;
+      if (groups[i].foot !== groups[j].foot) {
+        together.add(i);
+        together.add(j);
       }
-    });
+    }
   }
+  const steps = groups.map((_, index) => {
+    const time = times[groups[index].end];
+    for (let next = index + 1; next < groups.length; next++) {
+      const gap = times[groups[next].end] - time;
+      if (gap > TOGETHER) return gap;
+    }
+    return null;
+  });
+  const rhythm = steps.filter((gap) => gap != null);
+  const typical = rhythm.length >= 3 ? median(rhythm) : null;
+  groups.forEach((group, index) => {
+    const reasons = [];
+    if (together.has(index)) reasons.push("雙腳同時落地");
+    const gap = steps[index];
+    if (typical != null && gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA) {
+      reasons.push("落地後到下一次落地明顯變慢");
+    }
+    group.reason = reasons.join("；");
+  });
   return groups;
 }

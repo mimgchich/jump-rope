@@ -1,4 +1,4 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings } from "./counter.js";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js";
 import { loadPose, readPose, resetPoseClock } from "./pose.js";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
@@ -78,26 +78,50 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const BODY_MARKS = [
+  ["left", "左手", "#62c6ff"],
+  ["right", "右手", "#ffc663"],
+  ["left", "左腳", "#ff8ad4"],
+  ["right", "右腳", "#6effbd"],
+];
+
+function bodyPoint(sample, label) {
+  if (label === "左腳") return footPoint(sample, "left");
+  if (label === "右腳") return footPoint(sample, "right");
+  if (label === "左手") return sample.left || null;
+  return sample.right || null;
+}
+
+function drawBodyMarks(ctx, width, height, sample) {
+  if (!sample) return;
+  ctx.font = "700 16px sans-serif";
+  ctx.lineWidth = 3;
+  for (const [, label, color] of BODY_MARKS) {
+    const point = bodyPoint(sample, label);
+    if (!point) continue;
+    const x = point[0] * width;
+    const y = point[1] * height;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "#102b37";
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#102b37";
+    ctx.strokeText(label, x + 10, y - 10);
+    ctx.fillText(label, x + 10, y - 10);
+  }
+}
+
 function drawSample(sample) {
   const ctx = overlay.getContext("2d");
   overlay.width = preview.videoWidth || 360;
   overlay.height = preview.videoHeight || 640;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   if (!sample) return;
-  const marks = [
-    [sample.toe, "#6effbd"],
-    [sample.left_toe, "#ff8ad4"],
-    [sample.left, "#62c6ff"],
-    [sample.right, "#ffc663"],
-  ];
-  for (const [point, color] of marks) {
-    if (!point) continue;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(point[0] * overlay.width, point[1] * overlay.height, 6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  if (baseline != null) {
+  drawBodyMarks(ctx, overlay.width, overlay.height, sample);
+  if (typeof baseline === "number") {
     ctx.strokeStyle = "#ffffff";
     ctx.beginPath();
     ctx.moveTo(0, baseline * overlay.height);
@@ -157,8 +181,8 @@ async function finish(run) {
   const toes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && sample.toe);
   if (toes.length < 5) throw new Error("右腳尖定位不足。請固定鏡頭，讓全身與鞋尖入鏡。");
   if (bothMode(run)) {
-    const leftToes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && sample.left_toe);
-    if (leftToes.length < 5) throw new Error("左腳尖定位不足。請固定鏡頭，讓兩腳鞋尖都入鏡。");
+    const leftToes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && footPoint(sample, "left"));
+    if (leftToes.length < 5) throw new Error("左腳定位不足。請固定鏡頭，讓兩腳鞋尖或腳踝都入鏡。");
     run.algorithm = BOTH_ALGORITHM;
     run.groups = countLandings(run.samples, run.shoe, run.start, run.stop);
   } else {
@@ -455,8 +479,8 @@ function drawTraces(run, group) {
   const slice = run.samples.slice(group.begin, group.end + 1);
   const series = bothMode(run)
     ? [
-      [slice.map((sample) => sample.left_toe?.[1]), "#ff8ad4"],
-      [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
+      [slice.map((sample) => footPoint(sample, "left")?.[1]), "#ff8ad4"],
+      [slice.map((sample) => footPoint(sample, "right")?.[1]), "#6effbd"],
     ]
     : [
       [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
@@ -503,13 +527,26 @@ function renderResults() {
   const { run, reviews } = current;
   const ok = outcomes(run, reviews);
   const counted = ok.filter(Boolean).length;
-  $("score-total").textContent = String(run.groups.length);
-  $("score-counted").textContent = String(counted);
-  $("score-held").textContent = String(run.groups.length - counted);
+  const both = bothMode(run);
+  $("score-single").hidden = both;
+  $("score-both").hidden = !both;
+  if (both) {
+    const tally = (foot, success) => run.groups.filter((group, index) => group.foot === foot && ok[index] === success).length;
+    $("ok-left").textContent = String(tally("left", true));
+    $("ok-right").textContent = String(tally("right", true));
+    $("ok-total").textContent = String(counted);
+    $("bad-left").textContent = String(tally("left", false));
+    $("bad-right").textContent = String(tally("right", false));
+    $("bad-total").textContent = String(run.groups.length - counted);
+  } else {
+    $("score-total").textContent = String(run.groups.length);
+    $("score-counted").textContent = String(counted);
+    $("score-held").textContent = String(run.groups.length - counted);
+  }
   const active = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop);
   $("result-title").textContent = bothMode(run) ? "左右腳計次" : "右腳計次";
   const seen = bothMode(run)
-    ? active.filter((sample) => sample.toe && sample.left_toe).length
+    ? active.filter((sample) => footPoint(sample, "left") && footPoint(sample, "right")).length
     : active.filter((sample) => sample.toe).length;
   const coverage = seen / Math.max(active.length, 1);
   const toeName = bothMode(run) ? "左右腳尖" : "右腳尖";
@@ -552,7 +589,34 @@ function renderResults() {
     : `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}。${reason}`;
   drawTraces(run, group);
   replay.currentTime = run.samples[group.begin].t;
+  drawReplayMarks();
   return counted;
+}
+
+function nearestSample(time) {
+  const samples = current?.run.samples;
+  if (!samples?.length || !Number.isFinite(time)) return null;
+  let best = samples[0];
+  let gap = Math.abs(best.t - time);
+  for (const sample of samples) {
+    const next = Math.abs(sample.t - time);
+    if (next < gap) {
+      best = sample;
+      gap = next;
+    }
+  }
+  return best;
+}
+
+function drawReplayMarks() {
+  const canvas = $("marks");
+  const width = replay.clientWidth || replay.videoWidth || 360;
+  const height = replay.clientHeight || replay.videoHeight || 480;
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, width, height);
+  drawBodyMarks(ctx, width, height, nearestSample(replay.currentTime));
 }
 
 async function openRun(id, fallback = null, announce = false) {
@@ -571,7 +635,9 @@ async function openRun(id, fallback = null, announce = false) {
   replay.src = replayUrl;
   show("results");
   const counted = renderResults();
-  const text = `${bothMode(run) ? "左右腳" : "右腳"}成功 ${counted} 次`;
+  const text = bothMode(run)
+    ? `左腳成功 ${$("ok-left").textContent} 次，右腳成功 ${$("ok-right").textContent} 次，共成功 ${$("ok-total").textContent} 次。左腳失敗 ${$("bad-left").textContent} 次，右腳失敗 ${$("bad-right").textContent} 次，共失敗 ${$("bad-total").textContent} 次`
+    : `右腳成功 ${counted} 次`;
   $("result-voice").textContent = text;
   if (announce) say(text);
 }
@@ -609,6 +675,8 @@ $("back-home").addEventListener("click", async () => {
   show("home");
   await refreshHistory();
 });
+replay.addEventListener("timeupdate", drawReplayMarks);
+replay.addEventListener("seeked", drawReplayMarks);
 $("accept").addEventListener("click", () => review(true));
 $("reject").addEventListener("click", () => review(false));
 $("slow").addEventListener("click", () => {
