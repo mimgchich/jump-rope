@@ -5,6 +5,10 @@ const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.18;
 
+export const BOTH_ALGORITHM = "both-land-v1";
+const SLOW_RATIO = 1.75;
+const SLOW_EXTRA = 0.12;
+
 export function calibration(samples) {
   if (samples.length < 5 || samples.some((sample) => !sample.toe || sample.weak_toe)) {
     return null;
@@ -12,6 +16,19 @@ export function calibration(samples) {
   const y = samples.map((sample) => sample.toe[1]);
   if (Math.max(...y) - Math.min(...y) > 0.018) return null;
   return median(y);
+}
+
+export function calibrationBoth(samples) {
+  if (samples.length < 5 || samples.some((sample) => (
+    !sample.toe || sample.weak_toe || !sample.left_toe || sample.left_weak
+  ))) {
+    return null;
+  }
+  const right = samples.map((sample) => sample.toe[1]);
+  const left = samples.map((sample) => sample.left_toe[1]);
+  if (Math.max(...right) - Math.min(...right) > 0.018) return null;
+  if (Math.max(...left) - Math.min(...left) > 0.018) return null;
+  return { left: median(left), right: median(right) };
 }
 
 export function smooth(values) {
@@ -181,6 +198,66 @@ export function count(samples, baseline, shoe, start, stop) {
       });
       previous = end;
     }
+  }
+  return groups;
+}
+
+function footLandings(samples, key, shoe, start, stop) {
+  const times = samples.map((sample) => sample.t);
+  const y = samples.map((sample) => (sample[key] ? sample[key][1] : Number.NaN));
+  const known = y.flatMap((value, index) => (Number.isFinite(value) ? [index] : []));
+  const breaks = [];
+  for (let i = 1; i < known.length; i++) {
+    if (times[known[i]] - times[known[i - 1]] > MAX_GAP) breaks.push(i);
+  }
+  const landings = [];
+  let offset = 0;
+  for (const cut of [...breaks, known.length]) {
+    const ids = known.slice(offset, cut);
+    offset = cut;
+    if (ids.length < 4) continue;
+    const segmentTimes = ids.map((index) => times[index]);
+    const segmentY = smooth(ids.map((index) => y[index]));
+    for (const [a, , b, ground, lift] of arcs(segmentTimes, segmentY, shoe)) {
+      const takeoff = ids[a];
+      const end = ids[b];
+      if (times[end] < start || times[end] >= stop || lift < shoe) continue;
+      landings.push({ takeoff, end, ground, lift });
+    }
+  }
+  return landings;
+}
+
+export function countLandings(samples, shoe, start, stop) {
+  if (!samples.length) return [];
+  const times = samples.map((sample) => sample.t);
+  if (times.some((time) => !Number.isFinite(time)) || times.some((time, i) => i && time <= times[i - 1])
+      || !(shoe > 0) || !(stop > start)) {
+    throw new Error("時間或最小起伏設定無效");
+  }
+  const found = [
+    ...footLandings(samples, "left_toe", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
+    ...footLandings(samples, "toe", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
+  ].sort((a, b) => times[a.end] - times[b.end] || a.foot.localeCompare(b.foot));
+  const groups = found.map((item, index) => ({
+    begin: index ? found[index - 1].end : item.takeoff,
+    takeoff: item.takeoff,
+    end: item.end,
+    foot: item.foot,
+    left_cycles: null,
+    right_cycles: null,
+    reason: "",
+    ground: item.ground,
+    assisted: false,
+  }));
+  const gaps = groups.slice(0, -1).map((group, index) => times[groups[index + 1].end] - times[group.end]);
+  if (gaps.length >= 3) {
+    const typical = median(gaps);
+    gaps.forEach((gap, index) => {
+      if (gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA) {
+        groups[index].reason = "落地後到下一次落地明顯變慢";
+      }
+    });
   }
   return groups;
 }

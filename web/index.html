@@ -10,7 +10,7 @@
   <header class="top">
     <div>
       <p class="brand">繩律</p>
-      <p class="sub">一迴旋跑步跳 · 只計右腳完整起落</p>
+      <p class="sub" id="mode-sub">一迴旋跑步跳 · 只計右腳完整起落</p>
     </div>
     <label class="voice-toggle">
       <input id="voice" type="checkbox" checked>
@@ -22,6 +22,14 @@
     <section class="card">
       <h1>開始一組訓練</h1>
       <p class="note">影片留在這支手機，不會上傳。手腕只供回看，不決定次數。</p>
+
+      <fieldset>
+        <legend>計次方式</legend>
+        <div class="choices two" role="radiogroup" aria-label="計次方式">
+          <label><input type="radio" name="method" value="right" checked> 只計右腳</label>
+          <label><input type="radio" name="method" value="both"> 左右腳都計</label>
+        </div>
+      </fieldset>
 
       <fieldset>
         <legend>計時長度</legend>
@@ -40,7 +48,7 @@
       </label>
 
       <button id="open-camera" class="primary" type="button">開啟鏡頭</button>
-      <p class="note">把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。</p>
+      <p class="note" id="method-note">把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。</p>
 
       <label class="file-button" for="album">從相簿選影片</label>
       <input id="album" type="file" accept="video/*">
@@ -73,7 +81,7 @@
   <main id="results" class="page" hidden>
     <section class="card">
       <div class="result-head">
-        <h1>右腳計次</h1>
+        <h1 id="result-title">右腳計次</h1>
         <button id="back-home" type="button">回主選單</button>
       </div>
       <div class="scores">
@@ -101,6 +109,6 @@
   </main>
 
   <p id="banner" class="banner" role="status" hidden></p>
-  <script type="module" src="./app.js?v=replay-2"></script>
+  <script type="module" src="./app.js?v=both-1"></script>
 </body>
 </html>

@@ -50,6 +50,7 @@ export async function listRuns() {
     created: run.created,
     duration: run.stop - run.start,
     counted: counted(run, reviews.filter((item) => item.runId === run.id)),
+    method: run.method || "right",
     name: run.name,
   }));
 }

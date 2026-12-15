@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { calibration, count } from "./counter.js";
+import { calibration, calibrationBoth, count, countLandings } from "./counter.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -101,6 +101,70 @@ test("standing calibration needs a stable visible toe", () => {
   assert.equal(calibration(series().slice(0, 8)), 0.9);
   assert.equal(calibration(series().slice(0, 8).map((sample) => ({ ...sample, left: null, right: null }))), 0.9);
   assert.equal(calibration(series().slice(0, 25)), null);
+});
+
+function bothSeries({ leftEvery = 36, rightEvery = 36, leftShift = 18, frames = 180, slowAt = null } = {}) {
+  return Array.from({ length: frames }, (_, frame) => {
+    const clock = slowAt != null && frame > slowAt ? Math.max(slowAt, frame - 30) : frame;
+    const lift = (index, every, shift) => {
+      let phase = (index - shift) % every;
+      if (phase < 0) phase += every;
+      const u = phase / every;
+      const rise = u >= 0.35 ? 0.06 * Math.max(0, Math.sin((u - 0.35) * Math.PI / 0.55)) : 0;
+      return 0.9 - rise;
+    };
+    return {
+      frame,
+      t: frame / 60,
+      toe: [0.55, lift(clock, rightEvery, 0)],
+      left_toe: [0.42, lift(clock, leftEvery, leftShift)],
+      left: [0.7, 0.5],
+      right: [0.3, 0.5],
+      knee_y: null,
+      weak_toe: false,
+      left_weak: false,
+    };
+  });
+}
+
+test("both-foot counting records each landing and is not the right-foot count doubled", () => {
+  const samples = bothSeries({ leftEvery: 48, rightEvery: 36 });
+  const groups = countLandings(samples, 0.02, 0.2, 2.6);
+  const left = groups.filter((group) => group.foot === "left").length;
+  const right = groups.filter((group) => group.foot === "right").length;
+  const rightOnly = count(samples, 0.9, 0.02, 0.2, 2.6).length;
+  assert.ok(left >= 2);
+  assert.ok(right >= 2);
+  assert.notEqual(left, right);
+  assert.equal(groups.length, left + right);
+  assert.notEqual(groups.length, rightOnly * 2);
+  assert.ok(groups.every((group, index) => index === 0 || samples[group.end].t >= samples[groups[index - 1].end].t));
+});
+
+test("a landing is a failure when the wait until the next landing is obviously slower", () => {
+  const samples = bothSeries({ frames: 220, slowAt: 90 });
+  const groups = countLandings(samples, 0.02, 0.2, 3.2);
+  assert.ok(groups.length >= 6);
+  const failed = groups.filter((group) => group.reason === "落地後到下一次落地明顯變慢");
+  assert.equal(failed.length, 1);
+  const index = groups.indexOf(failed[0]);
+  assert.ok(index < groups.length - 1);
+  const gap = samples[groups[index + 1].end].t - samples[groups[index].end].t;
+  const others = groups.slice(0, -1).map((group, i) => samples[groups[i + 1].end].t - samples[group.end].t)
+    .filter((_, i) => i !== index);
+  const typical = others.sort((a, b) => a - b)[Math.floor(others.length / 2)];
+  assert.ok(gap > typical * 1.75);
+  assert.ok(groups.filter((group) => !group.reason).length >= groups.length - 1);
+});
+
+test("both-foot calibration needs both toes stable", () => {
+  const still = bothSeries({ frames: 8 }).map((sample) => ({
+    ...sample,
+    toe: [0.55, 0.9],
+    left_toe: [0.42, 0.9],
+  }));
+  assert.deepEqual(calibrationBoth(still), { left: 0.9, right: 0.9 });
+  assert.equal(calibrationBoth(still.map((sample) => ({ ...sample, left_toe: null }))), null);
 });
 
 test("web count matches the desktop counter on the same samples", () => {

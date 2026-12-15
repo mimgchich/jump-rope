@@ -45,14 +45,17 @@ export function readPose(source, frame, t) {
   lastMs = timestamp;
   const marks = landmarker.detectForVideo(source, timestamp).landmarks?.[0];
   const toe = point(marks, 32, 0.35);
+  const leftToe = point(marks, 31, 0.35);
   const knee = point(marks, 26, 0.45);
   return {
     frame,
     t,
     toe,
+    left_toe: leftToe,
     left: point(marks, 15),
     right: point(marks, 16),
     knee_y: knee ? knee[1] : null,
     weak_toe: toe != null && point(marks, 32) == null,
+    left_weak: leftToe != null && point(marks, 31) == null,
   };
 }

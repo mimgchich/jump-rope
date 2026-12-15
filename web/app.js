@@ -1,4 +1,4 @@
-import { calibration, count } from "./counter.js";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings } from "./counter.js";
 import { loadPose, readPose, resetPoseClock } from "./pose.js";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
@@ -13,6 +13,7 @@ const replay = $("replay");
 const overlay = $("overlay");
 
 let duration = 30;
+let method = "right";
 let shoe = 0.015;
 let offset = 0;
 let stream = null;
@@ -40,8 +41,24 @@ function banner(text) {
   $("banner").textContent = text || "";
 }
 
+function bothMode(run = null) {
+  return (run?.method || method) === "both";
+}
+
+function syncMethodCopy() {
+  const both = document.querySelector("input[name=method]:checked")?.value === "both";
+  $("mode-sub").textContent = both ? "一迴旋跑步跳 · 左右腳落地都計" : "一迴旋跑步跳 · 只計右腳完整起落";
+  $("method-note").textContent = both
+    ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。"
+    : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
+  $("session-hint").textContent = both
+    ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"
+    : "右腳尖穩定後會自動開始，不必走回手機按鍵。";
+}
+
 function settings() {
   duration = Number(document.querySelector("input[name=duration]:checked").value);
+  method = document.querySelector("input[name=method]:checked").value;
   shoe = Number($("shoe").value) / 100;
   offset = Number($("offset").value);
   if (!(shoe >= 0.002 && shoe <= 0.1 && offset >= 0)) {
@@ -69,6 +86,7 @@ function drawSample(sample) {
   if (!sample) return;
   const marks = [
     [sample.toe, "#6effbd"],
+    [sample.left_toe, "#ff8ad4"],
     [sample.left, "#62c6ff"],
     [sample.right, "#ffc663"],
   ];
@@ -118,7 +136,7 @@ async function refreshHistory() {
     const item = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = `${run.created} · ${run.duration.toFixed(1)} 秒 · 右腳 ${run.counted} 次`;
+    button.textContent = `${run.created} · ${run.duration.toFixed(1)} 秒 · ${run.method === "both" ? "左右腳" : "右腳"} ${run.counted} 次`;
     button.addEventListener("click", () => openRun(run.id));
     item.append(button);
     $("history").append(item);
@@ -135,14 +153,22 @@ function percentile(values, p) {
 }
 
 async function finish(run) {
+  run.method = run.method || method;
   const toes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && sample.toe);
   if (toes.length < 5) throw new Error("右腳尖定位不足。請固定鏡頭，讓全身與鞋尖入鏡。");
-  if (run.baseline == null) {
-    const still = run.samples.filter((sample) => sample.t >= run.start - 0.6 && sample.t < run.start);
-    run.baseline = calibration(still);
-    if (run.baseline == null) run.baseline = percentile(toes.map((sample) => sample.toe[1]), 94);
+  if (bothMode(run)) {
+    const leftToes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && sample.left_toe);
+    if (leftToes.length < 5) throw new Error("左腳尖定位不足。請固定鏡頭，讓兩腳鞋尖都入鏡。");
+    run.algorithm = BOTH_ALGORITHM;
+    run.groups = countLandings(run.samples, run.shoe, run.start, run.stop);
+  } else {
+    if (run.baseline == null) {
+      const still = run.samples.filter((sample) => sample.t >= run.start - 0.6 && sample.t < run.start);
+      run.baseline = calibration(still);
+      if (run.baseline == null) run.baseline = percentile(toes.map((sample) => sample.toe[1]), 94);
+    }
+    run.groups = count(run.samples, run.baseline, run.shoe, run.start, run.stop);
   }
-  run.groups = count(run.samples, run.baseline, run.shoe, run.start, run.stop);
   let id = null;
   try {
     id = await saveRun(run);
@@ -191,17 +217,19 @@ async function openCamera() {
         : "無法開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
     return;
   }
-  $("session-status").textContent = "等候右腳尖定位…";
+  $("session-status").textContent = bothMode() ? "等候左右腳尖定位…" : "等候右腳尖定位…";
   const loop = () => {
     if (cancelled || !stream) return;
     if (preview.readyState >= 2) {
       const sample = readPose(preview, frameId, performance.now() / 1000);
       recent.push(sample);
       if (recent.length > 8) recent.shift();
-      const ready = calibration(recent);
+      const ready = bothMode() ? calibrationBoth(recent) : calibration(recent);
       if (!recording) {
         if (ready == null) {
-          $("session-status").textContent = "請重新站穩，確認右腳尖在畫面內";
+          $("session-status").textContent = bothMode()
+            ? "請重新站穩，確認左右腳尖都在畫面內"
+            : "請重新站穩，確認右腳尖在畫面內";
         } else {
           baseline = ready;
           drawSample(sample);
@@ -309,6 +337,7 @@ async function finishRecording() {
     stop: jumpStop,
     baseline,
     shoe,
+    method,
     samples,
     groups: [],
     video: blob,
@@ -397,6 +426,7 @@ async function analyzeFile(file) {
       stop,
       baseline: null,
       shoe,
+      method,
       samples: collected,
       groups: [],
       video: file,
@@ -423,11 +453,16 @@ function drawTraces(run, group) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!group) return;
   const slice = run.samples.slice(group.begin, group.end + 1);
-  const series = [
-    [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
-    [slice.map((sample) => sample.left?.[1]), "#62c6ff"],
-    [slice.map((sample) => sample.right?.[1]), "#ffc663"],
-  ];
+  const series = bothMode(run)
+    ? [
+      [slice.map((sample) => sample.left_toe?.[1]), "#ff8ad4"],
+      [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
+    ]
+    : [
+      [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
+      [slice.map((sample) => sample.left?.[1]), "#62c6ff"],
+      [slice.map((sample) => sample.right?.[1]), "#ffc663"],
+    ];
   series.forEach(([values, color], row) => {
     const known = values.filter((value) => value != null);
     if (known.length < 2) return;
@@ -472,8 +507,13 @@ function renderResults() {
   $("score-counted").textContent = String(counted);
   $("score-held").textContent = String(run.groups.length - counted);
   const active = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop);
-  const coverage = active.filter((sample) => sample.toe).length / Math.max(active.length, 1);
-  $("coverage").textContent = `右腳尖可見率 ${Math.round(coverage * 100)}% · ${coverage < 0.9 ? "可能漏計，請覆核" : "點選組別查看曲線"}`;
+  $("result-title").textContent = bothMode(run) ? "左右腳計次" : "右腳計次";
+  const seen = bothMode(run)
+    ? active.filter((sample) => sample.toe && sample.left_toe).length
+    : active.filter((sample) => sample.toe).length;
+  const coverage = seen / Math.max(active.length, 1);
+  const toeName = bothMode(run) ? "左右腳尖" : "右腳尖";
+  $("coverage").textContent = `${toeName}可見率 ${Math.round(coverage * 100)}% · ${coverage < 0.9 ? "可能漏計，請覆核" : "點選組別查看曲線"}`;
   $("groups").replaceChildren();
   run.groups.forEach((group, index) => {
     const item = document.createElement("li");
@@ -483,7 +523,8 @@ function renderResults() {
     button.className = kept ? "kept" : "held";
     const status = kept ? "成功" : reviews[index] === false || group.reason ? "失敗" : "待確認";
     const reason = kept ? "" : ` · ${failureReason(group, reviews[index])}`;
-    button.textContent = `#${String(index + 1).padStart(3, "0")}  ${run.samples[group.end].t.toFixed(2)} 秒  ${status}${reason}`;
+    const foot = group.foot === "left" ? "左腳  " : group.foot === "right" ? "右腳  " : "";
+    button.textContent = `#${String(index + 1).padStart(3, "0")}  ${foot}${run.samples[group.end].t.toFixed(2)} 秒  ${status}${reason}`;
     button.addEventListener("click", () => {
       selected = index;
       renderResults();
@@ -505,7 +546,10 @@ function renderResults() {
   const kept = ok[selected];
   const reason = kept ? "" : `失敗原因：${failureReason(group, reviews[selected])}。`;
   detail.classList.toggle("failed", !kept);
-  detail.textContent = `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}。${reason}`;
+  const foot = group.foot === "left" ? "左腳 · " : group.foot === "right" ? "右腳 · " : "";
+  detail.textContent = bothMode(run)
+    ? `第 ${selected + 1} 組 · ${foot}落地 ${run.samples[group.end].t.toFixed(2)} 秒。原判：${group.reason || "成功"}。${reason}`
+    : `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}。${reason}`;
   drawTraces(run, group);
   replay.currentTime = run.samples[group.begin].t;
   return counted;
@@ -527,7 +571,7 @@ async function openRun(id, fallback = null, announce = false) {
   replay.src = replayUrl;
   show("results");
   const counted = renderResults();
-  const text = `右腳成功 ${counted} 次`;
+  const text = `${bothMode(run) ? "左右腳" : "右腳"}成功 ${counted} 次`;
   $("result-voice").textContent = text;
   if (announce) say(text);
 }
@@ -541,6 +585,10 @@ async function review(ok) {
 }
 
 $("voice").addEventListener("change", (event) => setVoiceEnabled(event.target.checked));
+document.querySelectorAll("input[name=method]").forEach((input) => {
+  input.addEventListener("change", syncMethodCopy);
+});
+syncMethodCopy();
 $("open-camera").addEventListener("click", openCamera);
 $("cancel").addEventListener("click", () => {
   cancelled = true;
