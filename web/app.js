@@ -1,6 +1,6 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
-import { videoDownloadName } from "./download.js?v=download-1";
+import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
@@ -397,6 +397,19 @@ function waitFor(video, event) {
 async function analyzeFile(file) {
   banner("");
   unlockVoice();
+  const namedWindow = videoWindowFromName(file?.name);
+  if (namedWindow) {
+    const methodInput = document.querySelector(`input[name=method][value="${namedWindow.method}"]`);
+    if (methodInput) methodInput.checked = true;
+    $("offset").value = namedWindow.start.toFixed(2);
+    const span = namedWindow.stop - namedWindow.start;
+    const choices = [...document.querySelectorAll("input[name=duration]")];
+    const nearest = choices.reduce((best, input) => (
+      Math.abs(Number(input.value) - span) < Math.abs(Number(best.value) - span) ? input : best
+    ));
+    nearest.checked = true;
+    syncMethodCopy();
+  }
   try {
     settings();
   } catch (error) {
@@ -420,12 +433,13 @@ async function analyzeFile(file) {
     await loadPose();
     resetPoseClock();
     if (preview.readyState < 1) await waitFor(preview, "loadedmetadata");
-    if (offset >= preview.duration) throw new Error("起算時間超出影片，請調整起算秒數。");
-    const start = offset;
-    const stop = Math.min(offset + duration, preview.duration);
+    const start = namedWindow ? namedWindow.start : offset;
+    const stop = namedWindow ? namedWindow.stop : offset + duration;
+    if (start >= preview.duration) throw new Error("起算時間超出影片，請調整起算秒數。");
+    const scoredStop = Math.min(stop, preview.duration);
     const from = Math.max(0, start - 0.8);
     const collected = [];
-    const until = Math.min(preview.duration, stop + 1);
+    const until = Math.min(preview.duration, scoredStop + 1);
     const step = 1 / 30;
     for (let t = from; t <= until + 0.001; t += step) {
       if (cancelled) break;
@@ -449,7 +463,7 @@ async function analyzeFile(file) {
     await finish({
       name: file.name || "相簿影片",
       start,
-      stop,
+      stop: scoredStop,
       baseline: null,
       shoe,
       method,
@@ -652,14 +666,18 @@ async function openRun(id, fallback = null, announce = false) {
 }
 
 function syncDownload() {
-  const video = current?.run?.video;
+  const run = current?.run;
+  const video = run?.video;
+  const windowNote = $("window-note");
+  const text = scoringWindowText(run);
+  windowNote.hidden = !text;
+  windowNote.textContent = text;
   const button = $("download");
   const note = $("download-note");
   button.hidden = !video;
-  note.hidden = !video;
-  if (!video) return;
-  const start = Number(current.run.start || 0).toFixed(1);
-  note.textContent = `影片起算秒數 ${start}。下載後傳到這台電腦，打開同一網址選檔，起算秒數填 ${start}。`;
+  note.hidden = !video || !text;
+  if (!video || !text) return;
+  note.textContent = `${text}。下載檔名使用這兩個秒數，這台電腦選到該檔會從同一秒開始、同一秒結束。`;
 }
 
 async function downloadVideo() {

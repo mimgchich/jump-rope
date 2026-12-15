@@ -44,7 +44,7 @@
         <input id="shoe" type="number" min="0.2" max="10" step="0.1" value="1.5" inputmode="decimal">
       </label>
       <label class="field">影片起算秒數
-        <input id="offset" type="number" min="0" step="0.1" value="0" inputmode="decimal">
+        <input id="offset" type="number" min="0" step="0.01" value="0" inputmode="decimal">
       </label>
 
       <button id="open-camera" class="primary" type="button">開啟鏡頭</button>
@@ -52,7 +52,7 @@
 
       <label class="file-button" for="album">從相簿選影片</label>
       <input id="album" type="file" accept="video/*">
-      <p class="note">從起算秒數開始，最長分析所選時長。若影片裡有倒數，請填「開始」的秒數。</p>
+      <p class="note">從起算秒數開始，最長分析所選時長。若影片裡有倒數，請填「開始」的秒數。下載檔若含計時開始與結束，選檔後會自動用同一段。</p>
     </section>
 
     <section class="card">
@@ -105,6 +105,7 @@
       </div>
       <p id="coverage" class="note"></p>
       <p id="result-voice" class="status" aria-live="polite"></p>
+      <p id="window-note" class="status" hidden></p>
       <button id="download" type="button" hidden>下載這次影片</button>
       <p id="download-note" class="note" hidden></p>
     </section>
@@ -128,6 +129,6 @@
   </main>
 
   <p id="banner" class="banner" role="status" hidden></p>
-  <script type="module" src="./app.js?v=download-1"></script>
+  <script type="module" src="./app.js?v=download-2"></script>
 </body>
 </html>
