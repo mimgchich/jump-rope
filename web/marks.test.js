@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { poseAt, successCounts } from "./marks.js";
+import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js";
+
+test("each foot's words sit away from the other foot, and the count sits farther out", () => {
+  const points = { right: [0.42, 0.6], left: [0.58, 0.62] };
+  assert.equal(footTextSign("right", points), -1);
+  assert.equal(footTextSign("left", points), 1);
+  const right = footTextLayout({ x: 120, sign: -1, labelWidth: 32, countWidth: 18, gap: 16, space: 8 });
+  assert.equal(right.align, "right");
+  assert.ok(right.labelX < 120);
+  assert.ok(right.numberX < right.labelX - 32);
+  const left = footTextLayout({ x: 200, sign: 1, labelWidth: 32, countWidth: 18, gap: 16, space: 8 });
+  assert.equal(left.align, "left");
+  assert.ok(left.labelX > 200);
+  assert.ok(left.numberX > left.labelX + 32);
+});
 
 test("the foot mark moves between samples instead of waiting for the next one", () => {
   const samples = [

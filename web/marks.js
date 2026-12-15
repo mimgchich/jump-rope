@@ -14,6 +14,21 @@ function mixPoint(from, to, mix) {
   return from || to;
 }
 
+export function footTextSign(key, points) {
+  const self = points?.[key];
+  const other = points?.[key === "left" ? "right" : "left"];
+  if (self && other && Math.abs(other[0] - self[0]) >= 0.04) {
+    return other[0] > self[0] ? -1 : 1;
+  }
+  return key === "right" ? -1 : 1;
+}
+
+export function footTextLayout({ x, sign, labelWidth, countWidth, gap, space }) {
+  const labelX = x + sign * gap;
+  const numberX = countWidth > 0 ? labelX + sign * (labelWidth + space) : null;
+  return { labelX, numberX, align: sign > 0 ? "left" : "right" };
+}
+
 export function poseAt(samples, time) {
   if (!samples?.length || !Number.isFinite(time)) return null;
   if (time <= samples[0].t) return pointsOf(samples[0]);

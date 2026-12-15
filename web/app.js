@@ -1,7 +1,7 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { poseAt, successCounts } from "./marks.js?v=follow-1";
+import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?v=label-1";
 import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
@@ -110,22 +110,30 @@ function drawBodyMarks(ctx, width, height, points, counts) {
     ctx.fill();
     ctx.stroke();
     const text = tally > 0 ? String(tally) : "";
+    const sign = footTextSign(key, points);
+    ctx.font = `700 ${Math.round(16 * scale)}px sans-serif`;
+    const labelWidth = ctx.measureText(label).width;
     ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
     const countWidth = text ? ctx.measureText(text).width : 0;
+    const placed = footTextLayout({
+      x,
+      sign,
+      labelWidth,
+      countWidth,
+      gap: 16 * scale,
+      space: 8 * scale,
+    });
+    ctx.textAlign = placed.align;
     ctx.font = `700 ${Math.round(16 * scale)}px sans-serif`;
-    const block = Math.max(ctx.measureText(label).width, countWidth);
-    const onRight = x + 12 * scale + block > width - 8;
-    const textX = onRight ? x - 12 * scale : x + 12 * scale;
-    ctx.textAlign = onRight ? "right" : "left";
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#102b37";
-    ctx.strokeText(label, textX, y - 14 * scale);
-    ctx.fillText(label, textX, y - 14 * scale);
-    if (text) {
+    ctx.strokeText(label, placed.labelX, y);
+    ctx.fillText(label, placed.labelX, y);
+    if (text && placed.numberX != null) {
       ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
       ctx.fillStyle = color;
-      ctx.strokeText(text, textX, y + 16 * scale);
-      ctx.fillText(text, textX, y + 16 * scale);
+      ctx.strokeText(text, placed.numberX, y);
+      ctx.fillText(text, placed.numberX, y);
     }
   }
   ctx.textAlign = "left";
