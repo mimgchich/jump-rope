@@ -1,4 +1,4 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";

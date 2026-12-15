@@ -8,7 +8,9 @@ const MIN_SPACING = 0.18;
 export const BOTH_ALGORITHM = "both-land-v1";
 const SLOW_RATIO = 1.75;
 const SLOW_EXTRA = 0.12;
-const TOGETHER = 0.08;
+const TOGETHER = 0.5;
+const SAME_STEP = 0.08;
+const BOTH_FAIL = "雙腳在 0.5 秒內一起落地，且落地後到下一次落地明顯變慢";
 
 export function footPoint(sample, side) {
   if (!sample) return null;
@@ -279,20 +281,16 @@ export function countLandings(samples, shoe, start, stop) {
     const time = times[groups[index].end];
     for (let next = index + 1; next < groups.length; next++) {
       const gap = times[groups[next].end] - time;
-      if (gap > TOGETHER) return gap;
+      if (gap > SAME_STEP) return gap;
     }
     return null;
   });
   const rhythm = steps.filter((gap) => gap != null);
   const typical = rhythm.length >= 3 ? median(rhythm) : null;
   groups.forEach((group, index) => {
-    const reasons = [];
-    if (together.has(index)) reasons.push("雙腳同時落地");
     const gap = steps[index];
-    if (typical != null && gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA) {
-      reasons.push("落地後到下一次落地明顯變慢");
-    }
-    group.reason = reasons.join("；");
+    const slow = typical != null && gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA;
+    group.reason = together.has(index) && slow ? BOTH_FAIL : "";
   });
   return groups;
 }
