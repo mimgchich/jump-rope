@@ -1,6 +1,7 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
+import { poseAt, successCounts } from "./marks.js?v=follow-1";
 import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
@@ -30,6 +31,10 @@ let current = null;
 let selected = 0;
 let replayUrl = "";
 let replayWatch = 0;
+let liveCounts = null;
+let liveCountAt = 0;
+let markHandle = 0;
+let markKind = "";
 
 function show(page) {
   home.hidden = page !== "home";
@@ -83,44 +88,69 @@ function wait(ms) {
 }
 
 const BODY_MARKS = [
-  ["左腳", "#ff8ad4"],
-  ["右腳", "#6effbd"],
+  ["左腳", "#ff8ad4", "left"],
+  ["右腳", "#6effbd", "right"],
 ];
 
-function bodyPoint(sample, label) {
-  if (label === "左腳") return footPoint(sample, "left");
-  return footPoint(sample, "right");
-}
-
-function drawBodyMarks(ctx, width, height, sample) {
-  if (!sample) return;
-  ctx.font = "700 16px sans-serif";
-  ctx.lineWidth = 3;
-  for (const [label, color] of BODY_MARKS) {
-    const point = bodyPoint(sample, label);
+function drawBodyMarks(ctx, width, height, points, counts) {
+  if (!points) return;
+  const scale = width / 360;
+  ctx.lineWidth = 3 * scale;
+  ctx.textBaseline = "middle";
+  for (const [label, color, key] of BODY_MARKS) {
+    const point = points[key];
     if (!point) continue;
     const x = point[0] * width;
     const y = point[1] * height;
+    const tally = counts?.[key];
     ctx.fillStyle = color;
     ctx.strokeStyle = "#102b37";
     ctx.beginPath();
-    ctx.arc(x, y, 7, 0, Math.PI * 2);
+    ctx.arc(x, y, 7 * scale, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    const text = tally > 0 ? String(tally) : "";
+    ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
+    const countWidth = text ? ctx.measureText(text).width : 0;
+    ctx.font = `700 ${Math.round(16 * scale)}px sans-serif`;
+    const block = Math.max(ctx.measureText(label).width, countWidth);
+    const onRight = x + 12 * scale + block > width - 8;
+    const textX = onRight ? x - 12 * scale : x + 12 * scale;
+    ctx.textAlign = onRight ? "right" : "left";
     ctx.fillStyle = "#ffffff";
     ctx.strokeStyle = "#102b37";
-    ctx.strokeText(label, x + 10, y - 10);
-    ctx.fillText(label, x + 10, y - 10);
+    ctx.strokeText(label, textX, y - 14 * scale);
+    ctx.fillText(label, textX, y - 14 * scale);
+    if (text) {
+      ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
+      ctx.fillStyle = color;
+      ctx.strokeText(text, textX, y + 16 * scale);
+      ctx.fillText(text, textX, y + 16 * scale);
+    }
   }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+}
+
+function footMarks(sample) {
+  if (!sample) return null;
+  return {
+    left: footPoint(sample, "left"),
+    right: footPoint(sample, "right"),
+  };
 }
 
 function drawSample(sample) {
   const ctx = overlay.getContext("2d");
-  overlay.width = preview.videoWidth || 360;
-  overlay.height = preview.videoHeight || 640;
+  const width = preview.videoWidth || 360;
+  const height = preview.videoHeight || 640;
+  if (overlay.width !== width || overlay.height !== height) {
+    overlay.width = width;
+    overlay.height = height;
+  }
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   if (!sample) return;
-  drawBodyMarks(ctx, overlay.width, overlay.height, sample);
+  drawBodyMarks(ctx, overlay.width, overlay.height, footMarks(sample), liveCounts);
   if (typeof baseline === "number") {
     ctx.strokeStyle = "#ffffff";
     ctx.beginPath();
@@ -268,6 +298,28 @@ async function openCamera() {
   loop();
 }
 
+function updateLiveCounts(elapsed) {
+  liveCountAt = elapsed;
+  if (jumpStart == null || samples.length < 4) {
+    liveCounts = null;
+    return;
+  }
+  const last = samples[samples.length - 1].t;
+  const stop = Math.min(jumpStop ?? last + 0.001, last + 0.001);
+  if (!(stop > jumpStart)) {
+    liveCounts = null;
+    return;
+  }
+  try {
+    const groups = bothMode()
+      ? countLandings(samples, shoe, jumpStart, stop)
+      : count(samples, baseline, shoe, jumpStart, stop);
+    liveCounts = successCounts({ method, samples, groups }, {}, last);
+  } catch {
+    // 這段樣本還沒形成可計的起落，沿用上一次顯示的次數。
+  }
+}
+
 function startRecord() {
   if (!baseline || recording) return;
   if (!window.MediaRecorder) {
@@ -278,6 +330,8 @@ function startRecord() {
   const mime = MediaRecorder.isTypeSupported("video/mp4") ? "video/mp4" : "";
   chunks = [];
   samples = [];
+  liveCounts = null;
+  liveCountAt = 0;
   recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
   recorder.ondataavailable = (event) => {
     if (event.data?.size) chunks.push(event.data);
@@ -311,7 +365,10 @@ function startRecord() {
       }
     }
     if (preview.readyState >= 2) {
-      samples.push(readPose(preview, samples.length, elapsed));
+      const sample = readPose(preview, samples.length, elapsed);
+      if (!samples.length || sample.t > samples[samples.length - 1].t) samples.push(sample);
+      if (jumpStart != null && elapsed - liveCountAt >= 0.1) updateLiveCounts(elapsed);
+      drawSample(sample);
     }
     const end = jumpStop == null ? duration + 12 : jumpStop + 1;
     $("progress").value = Math.min(100, 100 * elapsed / end);
@@ -615,30 +672,52 @@ function showGroupFrame(run, group) {
   else replay.addEventListener("loadeddata", seek, { once: true });
 }
 
-function nearestSample(time) {
-  const samples = current?.run.samples;
-  if (!samples?.length || !Number.isFinite(time)) return null;
-  let best = samples[0];
-  let gap = Math.abs(best.t - time);
-  for (const sample of samples) {
-    const next = Math.abs(sample.t - time);
-    if (next < gap) {
-      best = sample;
-      gap = next;
-    }
-  }
-  return best;
+function cancelMarkLoop() {
+  if (!markHandle) return;
+  if (markKind === "video" && replay.cancelVideoFrameCallback) replay.cancelVideoFrameCallback(markHandle);
+  else cancelAnimationFrame(markHandle);
+  markHandle = 0;
+  markKind = "";
 }
 
-function drawReplayMarks() {
+function drawReplayMarks(mediaTime) {
   const canvas = $("marks");
   const width = replay.clientWidth || replay.videoWidth || 360;
   const height = replay.clientHeight || replay.videoHeight || 480;
-  canvas.width = width;
-  canvas.height = height;
+  if (!width || !height) return;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
   const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, width, height);
-  drawBodyMarks(ctx, width, height, nearestSample(replay.currentTime));
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const run = current?.run;
+  if (!run) return;
+  const time = Number.isFinite(mediaTime) ? mediaTime : replay.currentTime;
+  drawBodyMarks(ctx, canvas.width, canvas.height, poseAt(run.samples, time), successCounts(run, current.reviews, time));
+}
+
+function scheduleMarks() {
+  cancelMarkLoop();
+  const loop = (time) => {
+    drawReplayMarks(time);
+    if (replay.paused || replay.ended) {
+      markHandle = 0;
+      markKind = "";
+      return;
+    }
+    queueMarks();
+  };
+  const queueMarks = () => {
+    if (typeof replay.requestVideoFrameCallback === "function") {
+      markKind = "video";
+      markHandle = replay.requestVideoFrameCallback((_, metadata) => loop(metadata.mediaTime));
+    } else {
+      markKind = "frame";
+      markHandle = requestAnimationFrame(() => loop(replay.currentTime));
+    }
+  };
+  queueMarks();
 }
 
 async function openRun(id, fallback = null, announce = false) {
@@ -737,8 +816,15 @@ $("back-home").addEventListener("click", async () => {
   show("home");
   await refreshHistory();
 });
-replay.addEventListener("timeupdate", drawReplayMarks);
-replay.addEventListener("seeked", drawReplayMarks);
+replay.addEventListener("play", scheduleMarks);
+replay.addEventListener("seeked", () => drawReplayMarks(replay.currentTime));
+replay.addEventListener("pause", () => {
+  cancelMarkLoop();
+  drawReplayMarks(replay.currentTime);
+});
+replay.addEventListener("timeupdate", () => {
+  if (replay.paused) drawReplayMarks(replay.currentTime);
+});
 $("download").addEventListener("click", () => downloadVideo().catch((error) => banner(error.message || "無法下載影片。")));
 $("accept").addEventListener("click", () => review(true));
 $("reject").addEventListener("click", () => review(false));
