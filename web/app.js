@@ -1,5 +1,5 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
-import { loadPose, readPose, resetPoseClock } from "./pose.js?v=both-4";
+import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
@@ -53,7 +53,7 @@ function syncMethodCopy() {
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
     ? "左右腳計次只看兩腳，不定位左右手，也不用手來判定成功或失敗。"
-    : "影片留在這支手機，不會上傳。手腕只供回看，不決定次數。";
+    : "影片留在這支手機，不會上傳。定位點只顯示左腳與右腳。";
   $("session-hint").textContent = both
     ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"
     : "右腳尖穩定後會自動開始，不必走回手機按鍵。";
@@ -82,25 +82,20 @@ function wait(ms) {
 }
 
 const BODY_MARKS = [
-  ["left", "左手", "#62c6ff"],
-  ["right", "右手", "#ffc663"],
-  ["left", "左腳", "#ff8ad4"],
-  ["right", "右腳", "#6effbd"],
+  ["左腳", "#ff8ad4"],
+  ["右腳", "#6effbd"],
 ];
 
 function bodyPoint(sample, label) {
   if (label === "左腳") return footPoint(sample, "left");
-  if (label === "右腳") return footPoint(sample, "right");
-  if (label === "左手") return sample.left || null;
-  return sample.right || null;
+  return footPoint(sample, "right");
 }
 
-function drawBodyMarks(ctx, width, height, sample, hands = true) {
+function drawBodyMarks(ctx, width, height, sample) {
   if (!sample) return;
   ctx.font = "700 16px sans-serif";
   ctx.lineWidth = 3;
-  const marks = hands ? BODY_MARKS : BODY_MARKS.filter(([, label]) => label.endsWith("腳"));
-  for (const [, label, color] of marks) {
+  for (const [label, color] of BODY_MARKS) {
     const point = bodyPoint(sample, label);
     if (!point) continue;
     const x = point[0] * width;
@@ -124,7 +119,7 @@ function drawSample(sample) {
   overlay.height = preview.videoHeight || 640;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   if (!sample) return;
-  drawBodyMarks(ctx, overlay.width, overlay.height, sample, !bothMode());
+  drawBodyMarks(ctx, overlay.width, overlay.height, sample);
   if (typeof baseline === "number") {
     ctx.strokeStyle = "#ffffff";
     ctx.beginPath();
@@ -249,7 +244,7 @@ async function openCamera() {
   const loop = () => {
     if (cancelled || !stream) return;
     if (preview.readyState >= 2) {
-      const sample = readPose(preview, frameId, performance.now() / 1000, { hands: !bothMode() });
+      const sample = readPose(preview, frameId, performance.now() / 1000);
       recent.push(sample);
       if (recent.length > 8) recent.shift();
       const ready = bothMode() ? calibrationBoth(recent) : calibration(recent);
@@ -315,7 +310,7 @@ function startRecord() {
       }
     }
     if (preview.readyState >= 2) {
-      samples.push(readPose(preview, samples.length, elapsed, { hands: !bothMode() }));
+      samples.push(readPose(preview, samples.length, elapsed));
     }
     const end = jumpStop == null ? duration + 12 : jumpStop + 1;
     $("progress").value = Math.min(100, 100 * elapsed / end);
@@ -440,7 +435,7 @@ async function analyzeFile(file) {
       }
       const at = preview.currentTime;
       if (!collected.length || at > collected[collected.length - 1].t) {
-        collected.push(readPose(preview, collected.length, at, { hands: !bothMode() }));
+        collected.push(readPose(preview, collected.length, at));
       }
       $("session-status").textContent = `分析影片 · ${at.toFixed(1)} / ${until.toFixed(1)} 秒`;
       $("progress").value = Math.min(100, 100 * at / Math.max(until, 0.001));
@@ -483,16 +478,10 @@ function drawTraces(run, group) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   if (!group) return;
   const slice = run.samples.slice(group.begin, group.end + 1);
-  const series = bothMode(run)
-    ? [
-      [slice.map((sample) => footPoint(sample, "left")?.[1]), "#ff8ad4"],
-      [slice.map((sample) => footPoint(sample, "right")?.[1]), "#6effbd"],
-    ]
-    : [
-      [slice.map((sample) => sample.toe?.[1]), "#6effbd"],
-      [slice.map((sample) => sample.left?.[1]), "#62c6ff"],
-      [slice.map((sample) => sample.right?.[1]), "#ffc663"],
-    ];
+  const series = [
+    [slice.map((sample) => footPoint(sample, "left")?.[1]), "#ff8ad4"],
+    [slice.map((sample) => footPoint(sample, "right")?.[1]), "#6effbd"],
+  ];
   series.forEach(([values, color], row) => {
     const known = values.filter((value) => value != null);
     if (known.length < 2) return;
@@ -584,15 +573,13 @@ function renderResults() {
     drawTraces(run, null);
     return counted;
   }
-  const left = group.left_cycles ?? "？";
-  const right = group.right_cycles ?? "？";
   const kept = ok[selected];
   const reason = kept ? "" : `失敗原因：${failureReason(group, reviews[selected])}。`;
   detail.classList.toggle("failed", !kept);
   const foot = group.foot === "left" ? "左腳 · " : group.foot === "right" ? "右腳 · " : "";
   detail.textContent = bothMode(run)
     ? `第 ${selected + 1} 組 · ${foot}落地 ${run.samples[group.end].t.toFixed(2)} 秒。原判：${group.reason || "成功"}。${reason}`
-    : `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}。${reason}`;
+    : `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。原判：${group.reason || "成功"}。${reason}`;
   drawTraces(run, group);
   showGroupFrame(run, group);
   return counted;
@@ -636,7 +623,7 @@ function drawReplayMarks() {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, width, height);
-  drawBodyMarks(ctx, width, height, nearestSample(replay.currentTime), !bothMode(current?.run));
+  drawBodyMarks(ctx, width, height, nearestSample(replay.currentTime));
 }
 
 async function openRun(id, fallback = null, announce = false) {

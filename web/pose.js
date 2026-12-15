@@ -40,7 +40,7 @@ export function resetPoseClock() {
   lastMs = -1;
 }
 
-export function sampleFromMarks(marks, frame, t, { hands = true } = {}) {
+export function sampleFromMarks(marks, frame, t) {
   const toe = point(marks, 32, 0.35);
   const leftToe = point(marks, 31, 0.35);
   const rightAnkle = point(marks, 28, 0.35);
@@ -55,17 +55,17 @@ export function sampleFromMarks(marks, frame, t, { hands = true } = {}) {
     left_ankle: leftAnkle,
     right_foot: toe || rightAnkle,
     left_foot: leftToe || leftAnkle,
-    left: hands ? point(marks, 15) : null,
-    right: hands ? point(marks, 16) : null,
+    left: null,
+    right: null,
     knee_y: knee ? knee[1] : null,
     weak_toe: toe != null && point(marks, 32) == null,
     left_weak: leftToe != null && point(marks, 31) == null,
   };
 }
 
-export function readPose(source, frame, t, options = {}) {
+export function readPose(source, frame, t) {
   const timestamp = Math.max(Math.round(t * 1000), lastMs + 1);
   lastMs = timestamp;
   const marks = landmarker.detectForVideo(source, timestamp).landmarks?.[0];
-  return sampleFromMarks(marks, frame, t, options);
+  return sampleFromMarks(marks, frame, t);
 }

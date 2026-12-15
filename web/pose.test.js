@@ -18,16 +18,12 @@ function body() {
   return marks;
 }
 
-test("both-foot samples keep the feet and do not locate the hands", () => {
-  const sample = sampleFromMarks(body(), 3, 0.1, { hands: false });
+test("samples keep both feet and do not locate the hands", () => {
+  const sample = sampleFromMarks(body(), 3, 0.1);
   assert.deepEqual(sample.left_toe, [0.42, 0.9]);
   assert.deepEqual(sample.toe, [0.55, 0.9]);
+  assert.deepEqual(sample.left_foot, [0.42, 0.9]);
+  assert.deepEqual(sample.right_foot, [0.55, 0.9]);
   assert.equal(sample.left, null);
   assert.equal(sample.right, null);
-});
-
-test("right-foot samples still keep the wrists for review", () => {
-  const sample = sampleFromMarks(body(), 3, 0.1);
-  assert.deepEqual(sample.left, [0.7, 0.4]);
-  assert.deepEqual(sample.right, [0.3, 0.4]);
 });
