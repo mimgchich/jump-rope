@@ -4,6 +4,7 @@ import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./dow
 import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?v=label-1";
 import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
+import { HEARD_AUDIO, recorderMime } from "./record.js?v=sound-1";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -265,12 +266,13 @@ async function openCamera() {
   try {
     await loadPose();
     resetPoseClock();
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-    });
+    stream = await captureCamera();
     preview.srcObject = stream;
+    preview.muted = true;
     await preview.play();
+    if (!stream.getAudioTracks().length) {
+      banner("這次沒有錄到現場聲音。允許麥克風後，重播才聽得到語音和跳繩聲。");
+    }
   } catch (error) {
     fail(error.name === "NotAllowedError"
       ? "需要允許相機權限，才能在頁面裡錄影。你仍可從相簿選影片。"
@@ -306,6 +308,35 @@ async function openCamera() {
   loop();
 }
 
+async function captureCamera() {
+  const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: HEARD_AUDIO, video });
+  } catch (error) {
+    if (error.name === "OverconstrainedError") {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video });
+      } catch (relaxed) {
+        error = relaxed;
+      }
+    }
+    if (error.name === "NotAllowedError" || error.name === "NotFoundError") {
+      return navigator.mediaDevices.getUserMedia({ audio: false, video });
+    }
+    throw error;
+  }
+}
+
+function makeRecorder(source) {
+  const mime = recorderMime(source.getAudioTracks().length > 0);
+  if (!mime) return new MediaRecorder(source);
+  try {
+    return new MediaRecorder(source, { mimeType: mime });
+  } catch {
+    return new MediaRecorder(source);
+  }
+}
+
 function updateLiveCounts(elapsed) {
   liveCountAt = elapsed;
   if (jumpStart == null || samples.length < 4) {
@@ -335,12 +366,11 @@ function startRecord() {
     return;
   }
   unlockVoice();
-  const mime = MediaRecorder.isTypeSupported("video/mp4") ? "video/mp4" : "";
   chunks = [];
   samples = [];
   liveCounts = null;
   liveCountAt = 0;
-  recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+  recorder = makeRecorder(stream);
   recorder.ondataavailable = (event) => {
     if (event.data?.size) chunks.push(event.data);
   };
@@ -741,6 +771,8 @@ async function openRun(id, fallback = null, announce = false) {
   selected = 0;
   if (replayUrl) URL.revokeObjectURL(replayUrl);
   replayUrl = run.video ? URL.createObjectURL(run.video) : "";
+  replay.muted = false;
+  replay.volume = 1;
   replay.src = replayUrl;
   show("results");
   const counted = renderResults();
@@ -853,6 +885,8 @@ $("slow").addEventListener("click", () => {
 let replayStartHandler = null;
 
 function playReplay() {
+  replay.muted = false;
+  replay.volume = 1;
   const started = replay.play();
   if (started && typeof started.catch === "function") started.catch(() => {});
 }
