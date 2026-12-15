@@ -594,9 +594,23 @@ function renderResults() {
     ? `第 ${selected + 1} 組 · ${foot}落地 ${run.samples[group.end].t.toFixed(2)} 秒。原判：${group.reason || "成功"}。${reason}`
     : `第 ${selected + 1} 組 · ${run.samples[group.begin].t.toFixed(2)} – ${run.samples[group.end].t.toFixed(2)} 秒。起跳 ${run.samples[group.takeoff].t.toFixed(2)} 秒。腕部參考：左 ${left} / 右 ${right}。原判：${group.reason || "成功"}。${reason}`;
   drawTraces(run, group);
-  replay.currentTime = run.samples[group.begin].t;
-  drawReplayMarks();
+  showGroupFrame(run, group);
   return counted;
+}
+
+function showGroupFrame(run, group) {
+  const begin = run.samples[group.begin]?.t;
+  if (!Number.isFinite(begin) || !replayUrl) {
+    drawReplayMarks();
+    return;
+  }
+  const seek = () => {
+    if (!replay.paused || replay.readyState < 2) return;
+    if (Math.abs(replay.currentTime - begin) > 0.01) replay.currentTime = begin;
+    drawReplayMarks();
+  };
+  if (replay.readyState >= 2) seek();
+  else replay.addEventListener("loadeddata", seek, { once: true });
 }
 
 function nearestSample(time) {
@@ -687,10 +701,16 @@ $("accept").addEventListener("click", () => review(true));
 $("reject").addEventListener("click", () => review(false));
 $("slow").addEventListener("click", () => {
   const group = current?.run.groups[selected];
-  if (!group) return;
+  if (!group || !replayUrl) return;
+  stopReplayWatch();
   replay.playbackRate = 0.25;
-  replay.currentTime = current.run.samples[group.begin].t;
-  replay.play();
+  const begin = current.run.samples[group.begin].t;
+  const jump = () => {
+    if (Math.abs(replay.currentTime - begin) > 0.04) replay.currentTime = begin;
+  };
+  playReplay();
+  if (!replay.paused && replay.readyState >= 2) jump();
+  else replay.addEventListener("playing", jump, { once: true });
 });
 
 let replayStartHandler = null;
@@ -717,14 +737,24 @@ $("replay-group").addEventListener("click", () => {
   const begin = current.run.samples[group.begin].t;
   const stopAt = current.run.samples[group.end].t;
   const startLimit = Math.min(begin + 0.25, (begin + stopAt) / 2);
-  let sawStart = !replay.seeking && replay.currentTime <= startLimit;
+  let sawStart = false;
+  let seekStarted = 0;
+  const jump = () => {
+    seekStarted = performance.now();
+    if (Math.abs(replay.currentTime - begin) > 0.04) replay.currentTime = begin;
+  };
   replayStartHandler = () => {
-    if (sawStart || replay.currentTime > startLimit) return;
+    if (replay.currentTime > startLimit) return;
     sawStart = true;
-    playReplay();
+    if (replay.paused) playReplay();
   };
   replay.addEventListener("seeked", replayStartHandler);
   const watch = () => {
+    if (replay.seeking && seekStarted && performance.now() - seekStarted > 900) {
+      seekStarted = performance.now();
+      playReplay();
+      replay.currentTime = begin;
+    }
     if (!replay.seeking && replay.currentTime <= startLimit) sawStart = true;
     if (!sawStart || replay.seeking || replay.currentTime < stopAt) {
       replayWatch = requestAnimationFrame(watch);
@@ -733,8 +763,9 @@ $("replay-group").addEventListener("click", () => {
     replay.pause();
     stopReplayWatch();
   };
-  if (Math.abs(replay.currentTime - begin) > 0.01) replay.currentTime = begin;
   playReplay();
+  if (!replay.paused && replay.readyState >= 2) jump();
+  else replay.addEventListener("playing", jump, { once: true });
   replayWatch = requestAnimationFrame(watch);
 });
 
