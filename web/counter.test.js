@@ -216,6 +216,25 @@ test("a foot is still counted from the ankle when the toe is missing", () => {
   assert.ok(groups.some((group) => group.foot === "right"));
 });
 
+test("both-foot counting and calibration ignore missing hands", () => {
+  const samples = bothSeries({ frames: 120 });
+  const withHands = countLandings(samples, 0.02, 0.2, 1.8);
+  const noHands = countLandings(samples.map((sample) => ({ ...sample, left: null, right: null })), 0.02, 0.2, 1.8);
+  assert.ok(withHands.length >= 4);
+  assert.deepEqual(
+    noHands.map((group) => [group.foot, group.end, group.reason]),
+    withHands.map((group) => [group.foot, group.end, group.reason]),
+  );
+  const still = samples.slice(0, 8).map((sample) => ({
+    ...sample,
+    toe: [0.55, 0.9],
+    left_toe: [0.42, 0.9],
+    left: null,
+    right: null,
+  }));
+  assert.deepEqual(calibrationBoth(still), { left: 0.9, right: 0.9 });
+});
+
 test("both-foot calibration needs both toes stable", () => {
   const still = bothSeries({ frames: 8 }).map((sample) => ({
     ...sample,

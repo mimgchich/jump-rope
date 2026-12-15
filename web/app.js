@@ -1,5 +1,5 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
-import { loadPose, readPose, resetPoseClock } from "./pose.js";
+import { loadPose, readPose, resetPoseClock } from "./pose.js?v=both-4";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
@@ -49,8 +49,11 @@ function syncMethodCopy() {
   const both = document.querySelector("input[name=method]:checked")?.value === "both";
   $("mode-sub").textContent = both ? "一迴旋跑步跳 · 左右腳落地都計" : "一迴旋跑步跳 · 只計右腳完整起落";
   $("method-note").textContent = both
-    ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。"
+    ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。只看兩腳離地與落地，不定位左右手。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
+  $("wrist-note").textContent = both
+    ? "左右腳計次只看兩腳，不定位左右手，也不用手來判定成功或失敗。"
+    : "影片留在這支手機，不會上傳。手腕只供回看，不決定次數。";
   $("session-hint").textContent = both
     ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"
     : "右腳尖穩定後會自動開始，不必走回手機按鍵。";
@@ -92,11 +95,12 @@ function bodyPoint(sample, label) {
   return sample.right || null;
 }
 
-function drawBodyMarks(ctx, width, height, sample) {
+function drawBodyMarks(ctx, width, height, sample, hands = true) {
   if (!sample) return;
   ctx.font = "700 16px sans-serif";
   ctx.lineWidth = 3;
-  for (const [, label, color] of BODY_MARKS) {
+  const marks = hands ? BODY_MARKS : BODY_MARKS.filter(([, label]) => label.endsWith("腳"));
+  for (const [, label, color] of marks) {
     const point = bodyPoint(sample, label);
     if (!point) continue;
     const x = point[0] * width;
@@ -120,7 +124,7 @@ function drawSample(sample) {
   overlay.height = preview.videoHeight || 640;
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   if (!sample) return;
-  drawBodyMarks(ctx, overlay.width, overlay.height, sample);
+  drawBodyMarks(ctx, overlay.width, overlay.height, sample, !bothMode());
   if (typeof baseline === "number") {
     ctx.strokeStyle = "#ffffff";
     ctx.beginPath();
@@ -245,7 +249,7 @@ async function openCamera() {
   const loop = () => {
     if (cancelled || !stream) return;
     if (preview.readyState >= 2) {
-      const sample = readPose(preview, frameId, performance.now() / 1000);
+      const sample = readPose(preview, frameId, performance.now() / 1000, { hands: !bothMode() });
       recent.push(sample);
       if (recent.length > 8) recent.shift();
       const ready = bothMode() ? calibrationBoth(recent) : calibration(recent);
@@ -302,14 +306,16 @@ function startRecord() {
         ? "收尾錄影  停"
         : `計時中  ${String(Math.ceil(remaining)).padStart(2, "0")} 秒`;
       if (spoken) $("cue").textContent = spoken;
-      $("session-hint").textContent = "只計「開始」到「停」之間完整的右腳起落。";
+      $("session-hint").textContent = bothMode()
+        ? "只計「開始」到「停」之間的左右腳落地。"
+        : "只計「開始」到「停」之間完整的右腳起落。";
       if (spoken && spoken !== closingSpoken) {
         say(spoken);
         closingSpoken = spoken;
       }
     }
     if (preview.readyState >= 2) {
-      samples.push(readPose(preview, samples.length, elapsed));
+      samples.push(readPose(preview, samples.length, elapsed, { hands: !bothMode() }));
     }
     const end = jumpStop == null ? duration + 12 : jumpStop + 1;
     $("progress").value = Math.min(100, 100 * elapsed / end);
@@ -434,7 +440,7 @@ async function analyzeFile(file) {
       }
       const at = preview.currentTime;
       if (!collected.length || at > collected[collected.length - 1].t) {
-        collected.push(readPose(preview, collected.length, at));
+        collected.push(readPose(preview, collected.length, at, { hands: !bothMode() }));
       }
       $("session-status").textContent = `分析影片 · ${at.toFixed(1)} / ${until.toFixed(1)} 秒`;
       $("progress").value = Math.min(100, 100 * at / Math.max(until, 0.001));
@@ -616,7 +622,7 @@ function drawReplayMarks() {
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, width, height);
-  drawBodyMarks(ctx, width, height, nearestSample(replay.currentTime));
+  drawBodyMarks(ctx, width, height, nearestSample(replay.currentTime), !bothMode(current?.run));
 }
 
 async function openRun(id, fallback = null, announce = false) {
