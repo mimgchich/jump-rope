@@ -4,7 +4,7 @@ import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./dow
 import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?v=label-1";
 import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
-import { HEARD_AUDIO, recorderMime } from "./record.js?v=sound-1";
+import { dropAudio, holdSpeakerWithMic, openCapture, recorderMime } from "./record.js?v=sound-2";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
@@ -243,7 +243,6 @@ async function finish(run) {
 
 async function openCamera() {
   banner("");
-  unlockVoice();
   try {
     settings();
   } catch (error) {
@@ -263,17 +262,22 @@ async function openCamera() {
   samples = [];
   recent = [];
   baseline = null;
+  holdSpeakerWithMic();
+  unlockVoice();
+  const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
+  const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
   try {
     await loadPose();
     resetPoseClock();
-    stream = await captureCamera();
+    stream = await opening;
     preview.srcObject = stream;
     preview.muted = true;
     await preview.play();
     if (!stream.getAudioTracks().length) {
-      banner("這次沒有錄到現場聲音。允許麥克風後，重播才聽得到語音和跳繩聲。");
+      $("session-hint").textContent = "沒有錄到現場聲音，次數仍會計算。允許麥克風後，重播才聽得到語音和跳繩聲。";
     }
   } catch (error) {
+    opening.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => {});
     fail(error.name === "NotAllowedError"
       ? "需要允許相機權限，才能在頁面裡錄影。你仍可從相簿選影片。"
       : error.name === "NotFoundError"
@@ -308,26 +312,7 @@ async function openCamera() {
   loop();
 }
 
-async function captureCamera() {
-  const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
-  try {
-    return await navigator.mediaDevices.getUserMedia({ audio: HEARD_AUDIO, video });
-  } catch (error) {
-    if (error.name === "OverconstrainedError") {
-      try {
-        return await navigator.mediaDevices.getUserMedia({ audio: true, video });
-      } catch (relaxed) {
-        error = relaxed;
-      }
-    }
-    if (error.name === "NotAllowedError" || error.name === "NotFoundError") {
-      return navigator.mediaDevices.getUserMedia({ audio: false, video });
-    }
-    throw error;
-  }
-}
-
-function makeRecorder(source) {
+function createRecorder(source) {
   const mime = recorderMime(source.getAudioTracks().length > 0);
   if (!mime) return new MediaRecorder(source);
   try {
@@ -335,6 +320,42 @@ function makeRecorder(source) {
   } catch {
     return new MediaRecorder(source);
   }
+}
+
+function armRecorder(source) {
+  const created = createRecorder(source);
+  recorder = created;
+  let closed = false;
+  const finishOnce = () => {
+    if (closed || recorder !== created) return;
+    closed = true;
+    finishRecording().catch((error) => fail(error.message));
+  };
+  created.ondataavailable = (event) => {
+    if (event.data?.size) chunks.push(event.data);
+  };
+  created.onstop = finishOnce;
+  created.onerror = () => {
+    if (recorder !== created) return;
+    if (created.state !== "inactive") {
+      try {
+        created.stop();
+      } catch {
+        finishOnce();
+      }
+    }
+  };
+  try {
+    created.start(1000);
+  } catch {
+    try {
+      created.start();
+    } catch (error) {
+      if (recorder === created) recorder = null;
+      throw error;
+    }
+  }
+  return created;
 }
 
 function updateLiveCounts(elapsed) {
@@ -365,17 +386,22 @@ function startRecord() {
     banner("這個瀏覽器不能在頁面裡錄影。請改從相簿選已拍好的影片。");
     return;
   }
-  unlockVoice();
   chunks = [];
   samples = [];
   liveCounts = null;
   liveCountAt = 0;
-  recorder = makeRecorder(stream);
-  recorder.ondataavailable = (event) => {
-    if (event.data?.size) chunks.push(event.data);
-  };
-  recorder.onstop = () => finishRecording().catch((error) => fail(error.message));
-  recorder.start(1000);
+  try {
+    recorder = armRecorder(stream);
+  } catch {
+    dropAudio(stream);
+    try {
+      recorder = armRecorder(stream);
+      $("session-hint").textContent = "沒有錄到現場聲音，次數仍會計算。";
+    } catch {
+      fail("這個瀏覽器不能在頁面裡錄影。請改從相簿選已拍好的影片。");
+      return;
+    }
+  }
   recording = true;
   jumpStart = null;
   jumpStop = null;
