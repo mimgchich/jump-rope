@@ -65,6 +65,30 @@ export async function loadRun(id) {
   return { run, reviews: latest };
 }
 
+export async function clearRunVideos() {
+  const db = await openDb();
+  try {
+    const tx = db.transaction("runs", "readwrite");
+    const store = tx.objectStore("runs");
+    const runs = await requestOf(store.getAll());
+    let removed = 0;
+    for (const run of runs) {
+      if (!run.video) continue;
+      run.video = null;
+      store.put(run);
+      removed += 1;
+    }
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error("刪除影片失敗"));
+    });
+    return removed;
+  } finally {
+    db.close();
+  }
+}
+
 export async function saveReview(runId, idx, ok) {
   const db = await openDb();
   await requestOf(db.transaction("reviews", "readwrite").objectStore("reviews").add({

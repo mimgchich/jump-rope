@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>繩律｜跑步跳計次</title>
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./styles.css?v=clear-1">
 </head>
 <body>
   <header class="top">
@@ -57,6 +57,8 @@
 
     <section class="card">
       <h2>最近紀錄</h2>
+      <button id="clear-videos" type="button">刪除紀錄影片</button>
+      <p class="note">只刪這支手機裡的影片。次數與改判會留下，刪除後不能再下載或重播。</p>
       <p id="history-empty" class="note">尚無紀錄。分析後可以在這裡回看與改判。</p>
       <ul id="history" class="history"></ul>
     </section>
@@ -129,6 +131,6 @@
   </main>
 
   <p id="banner" class="banner" role="status" hidden></p>
-  <script type="module" src="./app.js?v=download-2"></script>
+  <script type="module" src="./app.js?v=clear-1"></script>
 </body>
 </html>

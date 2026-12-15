@@ -1,7 +1,7 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
+import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
 
@@ -810,6 +810,17 @@ $("replay-group").addEventListener("click", () => {
   if (!replay.paused && replay.readyState >= 2) jump();
   else replay.addEventListener("playing", jump, { once: true });
   replayWatch = requestAnimationFrame(watch);
+});
+
+$("clear-videos").addEventListener("click", async () => {
+  if (!window.confirm("要刪除最近紀錄裡的影片嗎？次數會留下，但不能再下載或重播。")) return;
+  try {
+    const removed = await clearRunVideos();
+    banner(removed ? `已刪除 ${removed} 段紀錄影片。次數仍在。` : "沒有可刪的影片。");
+    await refreshHistory();
+  } catch (error) {
+    banner(error.message || "無法刪除紀錄影片。");
+  }
 });
 
 refreshHistory().catch(() => {
