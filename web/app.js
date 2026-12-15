@@ -1,5 +1,6 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
+import { videoDownloadName } from "./download.js?v=download-1";
 import { listRuns, loadRun, saveReview, saveRun } from "./store.js";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
@@ -646,7 +647,43 @@ async function openRun(id, fallback = null, announce = false) {
     ? `左腳成功 ${$("ok-left").textContent} 次，右腳成功 ${$("ok-right").textContent} 次，共成功 ${$("ok-total").textContent} 次。左腳失敗 ${$("bad-left").textContent} 次，右腳失敗 ${$("bad-right").textContent} 次，共失敗 ${$("bad-total").textContent} 次`
     : `右腳成功 ${counted} 次`;
   $("result-voice").textContent = text;
+  syncDownload();
   if (announce) say(text);
+}
+
+function syncDownload() {
+  const video = current?.run?.video;
+  const button = $("download");
+  const note = $("download-note");
+  button.hidden = !video;
+  note.hidden = !video;
+  if (!video) return;
+  const start = Number(current.run.start || 0).toFixed(1);
+  note.textContent = `影片起算秒數 ${start}。下載後傳到這台電腦，打開同一網址選檔，起算秒數填 ${start}。`;
+}
+
+async function downloadVideo() {
+  const run = current?.run;
+  const video = run?.video;
+  if (!video) {
+    banner("這次沒有可下載的影片。");
+    return;
+  }
+  const file = new File([video], videoDownloadName(run), { type: video.type || "video/mp4" });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: file.name });
+      return;
+    } catch (error) {
+      if (error.name === "AbortError") return;
+    }
+  }
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 async function review(ok) {
@@ -684,6 +721,7 @@ $("back-home").addEventListener("click", async () => {
 });
 replay.addEventListener("timeupdate", drawReplayMarks);
 replay.addEventListener("seeked", drawReplayMarks);
+$("download").addEventListener("click", () => downloadVideo().catch((error) => banner(error.message || "無法下載影片。")));
 $("accept").addEventListener("click", () => review(true));
 $("reject").addEventListener("click", () => review(false));
 $("slow").addEventListener("click", () => {
