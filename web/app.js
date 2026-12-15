@@ -5,7 +5,7 @@ import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?
 import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { dropAudio, holdSpeakerWithMic, openCapture, recorderMime } from "./record.js?v=sound-2";
-import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js";
+import { playCue, playCueAndWait, say, setVoiceEnabled, stopCues, unlockCues, unlockVoice } from "./voice.js?v=camera-1";
 
 const $ = (id) => document.getElementById(id);
 const home = $("home");
@@ -178,9 +178,18 @@ function drawSample(sample) {
 function stopStream() {
   if (frameId) cancelAnimationFrame(frameId);
   frameId = 0;
-  stream?.getTracks().forEach((track) => track.stop());
+  stopCues();
+  const current = stream;
   stream = null;
+  current?.getTracks().forEach((track) => track.stop());
   preview.srcObject = null;
+}
+
+function attachPreview(source) {
+  const tracks = source.getVideoTracks();
+  preview.srcObject = new MediaStream(tracks.length ? tracks : source.getTracks());
+  preview.muted = true;
+  return preview.play();
 }
 
 function fail(message) {
@@ -263,16 +272,14 @@ async function openCamera() {
   recent = [];
   baseline = null;
   holdSpeakerWithMic();
-  unlockVoice();
+  unlockCues();
   const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
   const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
   try {
     await loadPose();
     resetPoseClock();
     stream = await opening;
-    preview.srcObject = stream;
-    preview.muted = true;
-    await preview.play();
+    await attachPreview(stream);
     if (!stream.getAudioTracks().length) {
       $("session-hint").textContent = "沒有錄到現場聲音，次數仍會計算。允許麥克風後，重播才聽得到語音和跳繩聲。";
     }
@@ -424,7 +431,7 @@ function startRecord() {
         ? "只計「開始」到「停」之間的左右腳落地。"
         : "只計「開始」到「停」之間完整的右腳起落。";
       if (spoken && spoken !== closingSpoken) {
-        say(spoken);
+        playCue(spoken);
         closingSpoken = spoken;
       }
     }
@@ -449,11 +456,11 @@ function startRecord() {
 
 async function speakOpening(elapsedNow) {
   showCue("準備", announcement(duration));
-  await speakAndWait(announcement(duration));
+  await playCueAndWait(announcement(duration));
   for (const word of OPENING) {
     if (cancelled || !recording) return;
     showCue(word === "開始" ? "開始" : "預備倒數", word);
-    say(word);
+    playCue(word);
     if (word === "開始") {
       const window = scoredWindow(elapsedNow(), duration);
       jumpStart = window.start;
@@ -881,6 +888,10 @@ $("back-home").addEventListener("click", async () => {
   stopReplayWatch();
   show("home");
   await refreshHistory();
+});
+preview.addEventListener("pause", () => {
+  if (!stream) return;
+  preview.play().catch(() => {});
 });
 replay.addEventListener("play", scheduleMarks);
 replay.addEventListener("seeked", () => drawReplayMarks(replay.currentTime));
