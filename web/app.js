@@ -2,7 +2,7 @@ import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, foo
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
 import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?v=label-1";
-import { clearRunVideos, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=clear-1";
+import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { dropAudio, holdSpeakerWithMic, openCapture, recorderMime } from "./record.js?v=sound-2";
 import { playCue, playCueAndWait, say, setVoiceEnabled, stopCues, unlockCues, unlockVoice } from "./voice.js?v=camera-1";
@@ -206,12 +206,39 @@ async function refreshHistory() {
   $("history-empty").hidden = runs.length > 0;
   for (const run of runs) {
     const item = document.createElement("li");
+    item.className = "history-row";
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = `${run.created} · ${run.duration.toFixed(1)} 秒 · ${run.method === "both" ? "左右腳" : "右腳"} ${run.counted} 次`;
+    button.className = "open-run";
+    const label = `${run.created} · ${run.duration.toFixed(1)} 秒 · ${run.method === "both" ? "左右腳" : "右腳"} ${run.counted} 次`;
+    button.textContent = label;
     button.addEventListener("click", () => openRun(run.id));
-    item.append(button);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "delete-run";
+    remove.textContent = "刪除";
+    remove.setAttribute("aria-label", `刪除 ${label}`);
+    remove.addEventListener("click", () => removeRun(run.id, label));
+    item.append(button, remove);
     $("history").append(item);
+  }
+}
+
+async function removeRun(id, label) {
+  if (!window.confirm(`要刪除這筆紀錄嗎？\n${label}\n影片和次數都會刪掉。`)) return;
+  try {
+    await deleteRun(id);
+    if (current?.id === id) {
+      if (replayUrl) URL.revokeObjectURL(replayUrl);
+      replayUrl = "";
+      replay.removeAttribute("src");
+      replay.load();
+      current = null;
+    }
+    banner("已刪除這筆紀錄。");
+    await refreshHistory();
+  } catch (error) {
+    banner(error.message || "無法刪除這筆紀錄。");
   }
 }
 
@@ -975,17 +1002,6 @@ $("replay-group").addEventListener("click", () => {
   if (!replay.paused && replay.readyState >= 2) jump();
   else replay.addEventListener("playing", jump, { once: true });
   replayWatch = requestAnimationFrame(watch);
-});
-
-$("clear-videos").addEventListener("click", async () => {
-  if (!window.confirm("要刪除最近紀錄裡的影片嗎？次數會留下，但不能再下載或重播。")) return;
-  try {
-    const removed = await clearRunVideos();
-    banner(removed ? `已刪除 ${removed} 段紀錄影片。次數仍在。` : "沒有可刪的影片。");
-    await refreshHistory();
-  } catch (error) {
-    banner(error.message || "無法刪除紀錄影片。");
-  }
 });
 
 refreshHistory().catch(() => {

@@ -65,25 +65,19 @@ export async function loadRun(id) {
   return { run, reviews: latest };
 }
 
-export async function clearRunVideos() {
+export async function deleteRun(id) {
   const db = await openDb();
   try {
-    const tx = db.transaction("runs", "readwrite");
-    const store = tx.objectStore("runs");
-    const runs = await requestOf(store.getAll());
-    let removed = 0;
-    for (const run of runs) {
-      if (!run.video) continue;
-      run.video = null;
-      store.put(run);
-      removed += 1;
-    }
+    const tx = db.transaction(["runs", "reviews"], "readwrite");
+    const reviews = tx.objectStore("reviews");
+    tx.objectStore("runs").delete(id);
+    const matched = await requestOf(reviews.index("run").getAll(id));
+    for (const review of matched) reviews.delete(review.id);
     await new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error || new Error("刪除影片失敗"));
+      tx.onabort = () => reject(tx.error || new Error("刪除紀錄失敗"));
     });
-    return removed;
   } finally {
     db.close();
   }
