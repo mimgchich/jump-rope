@@ -17,7 +17,7 @@ const overlay = $("overlay");
 
 let duration = 30;
 let method = "right";
-let shoe = 0.015;
+let shoe = 0.005;
 let offset = 0;
 let stream = null;
 let recorder = null;
