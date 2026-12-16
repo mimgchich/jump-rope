@@ -4,8 +4,8 @@ import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./dow
 import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?v=label-1";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
-import { dropAudio, holdSpeakerWithMic, openCapture, recorderMime } from "./record.js?v=sound-2";
-import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=voice-2";
+import { openCapture, recorderMime } from "./record.js?v=video-1";
+import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=video-1";
 
 const $ = (id) => document.getElementById(id);
 const home = $("home");
@@ -298,7 +298,6 @@ async function openCamera() {
   recent = [];
   baseline = null;
   unlockVoice();
-  holdSpeakerWithMic();
   const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
   const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
   try {
@@ -306,9 +305,6 @@ async function openCamera() {
     resetPoseClock();
     stream = await opening;
     await attachPreview(stream);
-    if (!stream.getAudioTracks().length) {
-      $("session-hint").textContent = "沒有錄到現場聲音，次數仍會計算。允許麥克風後，重播才聽得到語音和跳繩聲。";
-    }
   } catch (error) {
     opening.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => {});
     fail(error.name === "NotAllowedError"
@@ -426,14 +422,8 @@ function startRecord() {
   try {
     recorder = armRecorder(stream);
   } catch {
-    dropAudio(stream);
-    try {
-      recorder = armRecorder(stream);
-      $("session-hint").textContent = "沒有錄到現場聲音，次數仍會計算。";
-    } catch {
-      fail("這個瀏覽器不能在頁面裡錄影。請改從相簿選已拍好的影片。");
-      return;
-    }
+    fail("這個瀏覽器不能在頁面裡錄影。請改從相簿選已拍好的影片。");
+    return;
   }
   recording = true;
   jumpStart = null;

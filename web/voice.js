@@ -1,39 +1,8 @@
 let enabled = true;
 let afterSpeech = () => {};
-let speaking = 0;
-let restoreType = null;
 
 export function setAfterSpeech(fn) {
   afterSpeech = fn;
-}
-
-export function beginLoudSpeaker(session) {
-  if (!session) return;
-  if (speaking === 0) {
-    restoreType = session.type || "play-and-record";
-    try {
-      session.type = "playback";
-    } catch {
-      restoreType = null;
-    }
-  }
-  speaking += 1;
-}
-
-export function endLoudSpeaker(session) {
-  if (speaking === 0) return;
-  speaking -= 1;
-  if (speaking > 0 || !session || !restoreType) return;
-  try {
-    session.type = restoreType;
-  } catch {
-    // 這個瀏覽器不能切回錄音模式，語音仍從喇叭播出。
-  }
-  restoreType = null;
-}
-
-function audioSession() {
-  return globalThis.navigator?.audioSession;
 }
 
 function chineseVoice() {
@@ -55,13 +24,11 @@ function speak(text) {
   if (!enabled || !text || !("speechSynthesis" in globalThis)) return Promise.resolve();
   const tokens = speak.tokens || (speak.tokens = { current: 0 });
   const token = ++tokens.current;
-  beginLoudSpeaker(audioSession());
   return new Promise((resolve) => {
     let settled = false;
     const done = () => {
       if (settled) return;
       settled = true;
-      endLoudSpeaker(audioSession());
       if (token === tokens.current) afterSpeech();
       resolve();
     };
