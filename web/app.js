@@ -5,7 +5,7 @@ import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { dropAudio, holdSpeakerWithMic, openCapture, recorderMime } from "./record.js?v=sound-2";
-import { playCue, playCueAndWait, say, setVoiceEnabled, stopCues, unlockCues, unlockVoice } from "./voice.js?v=camera-1";
+import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=voice-1";
 
 const $ = (id) => document.getElementById(id);
 const home = $("home");
@@ -178,7 +178,6 @@ function drawSample(sample) {
 function stopStream() {
   if (frameId) cancelAnimationFrame(frameId);
   frameId = 0;
-  stopCues();
   const current = stream;
   stream = null;
   current?.getTracks().forEach((track) => track.stop());
@@ -299,7 +298,7 @@ async function openCamera() {
   recent = [];
   baseline = null;
   holdSpeakerWithMic();
-  unlockCues();
+  unlockVoice();
   const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
   const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
   try {
@@ -458,7 +457,7 @@ function startRecord() {
         ? "只計「開始」到「停」之間的左右腳落地。"
         : "只計「開始」到「停」之間完整的右腳起落。";
       if (spoken && spoken !== closingSpoken) {
-        playCue(spoken);
+        say(spoken);
         closingSpoken = spoken;
       }
     }
@@ -483,11 +482,11 @@ function startRecord() {
 
 async function speakOpening(elapsedNow) {
   showCue("準備", announcement(duration));
-  await playCueAndWait(announcement(duration));
+  await speakAndWait(announcement(duration));
   for (const word of OPENING) {
     if (cancelled || !recording) return;
     showCue(word === "開始" ? "開始" : "預備倒數", word);
-    playCue(word);
+    say(word);
     if (word === "開始") {
       const window = scoredWindow(elapsedNow(), duration);
       jumpStart = window.start;
