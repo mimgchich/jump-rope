@@ -5,7 +5,7 @@ import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { dropAudio, holdSpeakerWithMic, openCapture, recorderMime } from "./record.js?v=sound-2";
-import { say, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=voice-1";
+import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=voice-2";
 
 const $ = (id) => document.getElementById(id);
 const home = $("home");
@@ -297,8 +297,8 @@ async function openCamera() {
   samples = [];
   recent = [];
   baseline = null;
-  holdSpeakerWithMic();
   unlockVoice();
+  holdSpeakerWithMic();
   const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
   const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
   try {
@@ -914,6 +914,9 @@ $("back-home").addEventListener("click", async () => {
   stopReplayWatch();
   show("home");
   await refreshHistory();
+});
+setAfterSpeech(() => {
+  if (stream) preview.play().catch(() => {});
 });
 preview.addEventListener("pause", () => {
   if (!stream) return;
