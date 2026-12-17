@@ -27,7 +27,7 @@ export function fixedFootPlaces(width, height) {
   const scale = width / 360;
   const margin = 28 * scale;
   return {
-    y: height - margin,
+    y: margin,
     leftEdge: 16 * scale,
     rightEdge: width - 16 * scale,
     gap: 8 * scale,

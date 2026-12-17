@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LANDING_FLASH, fixedFootPlaces, footReadout, footScreenSide, footVerdicts, poseAt, successCounts } from "./marks.js";
 
-test("foot labels and counts sit at the bottom, with the feet swapped on screen", () => {
+test("foot labels and counts sit at the top, with the feet swapped on screen", () => {
   const places = fixedFootPlaces(360, 480);
-  assert.equal(places.y, 452);
+  assert.equal(places.y, 28);
   assert.equal(places.leftEdge, 16);
   assert.equal(places.rightEdge, 344);
   assert.equal(footScreenSide("right"), "left");
