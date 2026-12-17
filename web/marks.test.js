@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js";
+import { LANDING_FLASH, fixedFootPlaces, footReadout, footVerdicts, poseAt, successCounts } from "./marks.js";
 
-test("each foot's words sit away from the other foot, and the count sits farther out", () => {
-  const points = { right: [0.42, 0.6], left: [0.58, 0.62] };
-  assert.equal(footTextSign("right", points), -1);
-  assert.equal(footTextSign("left", points), 1);
-  const right = footTextLayout({ x: 120, sign: -1, labelWidth: 32, countWidth: 18, gap: 16, space: 8 });
-  assert.equal(right.align, "right");
-  assert.ok(right.labelX < 120);
-  assert.ok(right.numberX < right.labelX - 32);
-  const left = footTextLayout({ x: 200, sign: 1, labelWidth: 32, countWidth: 18, gap: 16, space: 8 });
-  assert.equal(left.align, "left");
-  assert.ok(left.labelX > 200);
-  assert.ok(left.numberX > left.labelX + 32);
+test("foot labels and counts stay on the screen edges", () => {
+  const places = fixedFootPlaces(360);
+  assert.equal(places.y, 28);
+  assert.equal(places.leftEdge, 16);
+  assert.equal(places.rightEdge, 344);
+  const left = footReadout(places.leftEdge, "left", 18, places.gap);
+  assert.equal(left.numberX, 16);
+  assert.equal(left.labelX, 16 + 18 + places.gap);
+  const right = footReadout(places.rightEdge, "right", 18, places.gap);
+  assert.equal(right.numberX, 344);
+  assert.ok(right.labelX < right.numberX);
+  assert.equal(footReadout(places.leftEdge, "left", 0, places.gap).numberX, null);
 });
 
 test("the foot mark moves between samples instead of waiting for the next one", () => {
@@ -50,12 +50,40 @@ test("success counts appear when playback reaches that landing", () => {
   assert.deepEqual(successCounts(run, { 0: false }, 2), { left: 0, right: 0 });
 });
 
+test("a landing flashes at the low point: success bursts and failure does not add", () => {
+  const run = {
+    method: "both",
+    samples: [
+      { t: 1, left_foot: [0.3, 0.8], right_foot: [0.7, 0.82] },
+      { t: 1.2, left_foot: [0.3, 0.4], right_foot: [0.7, 0.45] },
+    ],
+    groups: [
+      { end: 0, foot: "left", reason: "" },
+      { end: 0, foot: "right", reason: "雙腳在 0.5 秒內一起落地，且落地後到下一次落地明顯變慢" },
+    ],
+  };
+  assert.deepEqual(footVerdicts(run, {}, 0.9), { left: null, right: null });
+  const atLanding = footVerdicts(run, {}, 1);
+  assert.equal(atLanding.left.ok, true);
+  assert.deepEqual(atLanding.left.point, [0.3, 0.8]);
+  assert.equal(atLanding.right.ok, false);
+  assert.deepEqual(atLanding.right.point, [0.7, 0.82]);
+  assert.deepEqual(footVerdicts(run, {}, 1 + LANDING_FLASH), { left: null, right: null });
+  assert.equal(successCounts(run, {}, 1).left, 1);
+  assert.equal(successCounts(run, {}, 1).right, 0);
+  assert.equal(footVerdicts(run, { 0: false }, 1).left.ok, false);
+});
+
 test("right-foot mode only accumulates the right foot", () => {
   const run = {
     method: "right",
-    samples: [{ t: 0.4 }, { t: 1.2 }],
+    samples: [{ t: 0.4 }, { t: 1.2, right_foot: [0.6, 0.9] }],
     groups: [{ end: 1, reason: "" }],
   };
   assert.deepEqual(successCounts(run, {}, 1), { left: null, right: 0 });
   assert.deepEqual(successCounts(run, {}, 1.2), { left: null, right: 1 });
+  const verdict = footVerdicts(run, {}, 1.2);
+  assert.equal(verdict.left, null);
+  assert.equal(verdict.right.ok, true);
+  assert.deepEqual(verdict.right.point, [0.6, 0.9]);
 });

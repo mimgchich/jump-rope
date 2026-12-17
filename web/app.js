@@ -1,7 +1,7 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { footTextLayout, footTextSign, poseAt, successCounts } from "./marks.js?v=label-1";
+import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=flash-1";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { openCapture, recorderMime } from "./record.js?v=video-1";
@@ -33,6 +33,7 @@ let selected = 0;
 let replayUrl = "";
 let replayWatch = 0;
 let liveCounts = null;
+let liveGroups = [];
 let liveCountAt = 0;
 let markHandle = 0;
 let markKind = "";
@@ -59,8 +60,8 @@ function syncMethodCopy() {
     ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。只看兩腳離地與落地，不定位左右手。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
-    ? "左右腳計次只看兩腳，不定位左右手，也不用手來判定成功或失敗。"
-    : "影片留在這支手機，不會上傳。定位點只顯示左腳與右腳。";
+    ? "左右腳計次只看兩腳，不定位左右手。定位點跟著腳移動。左腳、右腳和數字固定在畫面上方。"
+    : "影片留在這支手機，不會上傳。定位點跟著腳移動。左腳、右腳和數字固定在畫面上方。";
   $("session-hint").textContent = both
     ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"
     : "右腳尖穩定後會自動開始，不必走回手機按鍵。";
@@ -88,58 +89,6 @@ function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-const BODY_MARKS = [
-  ["左腳", "#ff8ad4", "left"],
-  ["右腳", "#6effbd", "right"],
-];
-
-function drawBodyMarks(ctx, width, height, points, counts) {
-  if (!points) return;
-  const scale = width / 360;
-  ctx.lineWidth = 3 * scale;
-  ctx.textBaseline = "middle";
-  for (const [label, color, key] of BODY_MARKS) {
-    const point = points[key];
-    if (!point) continue;
-    const x = point[0] * width;
-    const y = point[1] * height;
-    const tally = counts?.[key];
-    ctx.fillStyle = color;
-    ctx.strokeStyle = "#102b37";
-    ctx.beginPath();
-    ctx.arc(x, y, 7 * scale, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    const text = tally > 0 ? String(tally) : "";
-    const sign = footTextSign(key, points);
-    ctx.font = `700 ${Math.round(16 * scale)}px sans-serif`;
-    const labelWidth = ctx.measureText(label).width;
-    ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
-    const countWidth = text ? ctx.measureText(text).width : 0;
-    const placed = footTextLayout({
-      x,
-      sign,
-      labelWidth,
-      countWidth,
-      gap: 16 * scale,
-      space: 8 * scale,
-    });
-    ctx.textAlign = placed.align;
-    ctx.font = `700 ${Math.round(16 * scale)}px sans-serif`;
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#102b37";
-    ctx.strokeText(label, placed.labelX, y);
-    ctx.fillText(label, placed.labelX, y);
-    if (text && placed.numberX != null) {
-      ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
-      ctx.fillStyle = color;
-      ctx.strokeText(text, placed.numberX, y);
-      ctx.fillText(text, placed.numberX, y);
-    }
-  }
-  ctx.textAlign = "left";
-  ctx.textBaseline = "alphabetic";
-}
 
 function footMarks(sample) {
   if (!sample) return null;
@@ -159,7 +108,14 @@ function drawSample(sample) {
   }
   ctx.clearRect(0, 0, overlay.width, overlay.height);
   if (!sample) return;
-  drawBodyMarks(ctx, overlay.width, overlay.height, footMarks(sample), liveCounts);
+  paintFootMarks(
+    ctx,
+    overlay.width,
+    overlay.height,
+    footMarks(sample),
+    liveCounts,
+    footVerdicts({ method, samples, groups: liveGroups }, {}, sample.t),
+  );
   if (typeof baseline === "number") {
     ctx.strokeStyle = "#ffffff";
     ctx.beginPath();
@@ -297,6 +253,8 @@ async function openCamera() {
   samples = [];
   recent = [];
   baseline = null;
+  liveCounts = null;
+  liveGroups = [];
   unlockVoice();
   const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
   const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
@@ -403,6 +361,7 @@ function updateLiveCounts(elapsed) {
     const groups = bothMode()
       ? countLandings(samples, shoe, jumpStart, stop)
       : count(samples, baseline, shoe, jumpStart, stop);
+    liveGroups = groups;
     liveCounts = successCounts({ method, samples, groups }, {}, last);
   } catch {
     // 這段樣本還沒形成可計的起落，沿用上一次顯示的次數。
@@ -418,6 +377,7 @@ function startRecord() {
   chunks = [];
   samples = [];
   liveCounts = null;
+  liveGroups = [];
   liveCountAt = 0;
   try {
     recorder = armRecorder(stream);
@@ -781,7 +741,14 @@ function drawReplayMarks(mediaTime) {
   const run = current?.run;
   if (!run) return;
   const time = Number.isFinite(mediaTime) ? mediaTime : replay.currentTime;
-  drawBodyMarks(ctx, canvas.width, canvas.height, poseAt(run.samples, time), successCounts(run, current.reviews, time));
+  paintFootMarks(
+    ctx,
+    canvas.width,
+    canvas.height,
+    poseAt(run.samples, time),
+    successCounts(run, current.reviews, time),
+    footVerdicts(run, current.reviews, time),
+  );
 }
 
 function scheduleMarks() {
