@@ -50,7 +50,7 @@ test("success counts appear when playback reaches that landing", () => {
   assert.deepEqual(successCounts(run, { 0: false }, 2), { left: 0, right: 0 });
 });
 
-test("a landing flashes at the low point: success bursts and failure does not add", () => {
+test("a landing shows at the low point: success checks and failure does not add", () => {
   const run = {
     method: "both",
     samples: [

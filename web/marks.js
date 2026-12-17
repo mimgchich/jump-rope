@@ -63,42 +63,37 @@ export function footVerdicts(run, reviews, time) {
   return verdicts;
 }
 
-function drawBurst(ctx, x, y, scale, color) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = 3 * scale;
+function strokeMark(ctx, draw, color, scale) {
   ctx.lineCap = "round";
-  for (let i = 0; i < 12; i += 1) {
-    const angle = (Math.PI * 2 * i) / 12 - Math.PI / 2;
-    const inner = 5 * scale;
-    const outer = (i % 2 === 0 ? 24 : 15) * scale;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-    ctx.lineTo(Math.cos(angle) * outer, Math.sin(angle) * outer);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.arc(0, 0, 6 * scale, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.lineJoin = "round";
   ctx.strokeStyle = "#102b37";
-  ctx.lineWidth = 2 * scale;
+  ctx.lineWidth = 8 * scale;
+  draw();
   ctx.stroke();
-  ctx.restore();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4 * scale;
+  draw();
+  ctx.stroke();
+}
+
+function drawCheck(ctx, x, y, scale, color) {
+  strokeMark(ctx, () => {
+    ctx.beginPath();
+    ctx.moveTo(x - 12 * scale, y);
+    ctx.lineTo(x - 3 * scale, y + 10 * scale);
+    ctx.lineTo(x + 14 * scale, y - 12 * scale);
+  }, color, scale);
 }
 
 function drawCross(ctx, x, y, scale) {
-  const arm = 13 * scale;
-  ctx.strokeStyle = "#ff4b4b";
-  ctx.lineWidth = 4 * scale;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(x - arm, y - arm);
-  ctx.lineTo(x + arm, y + arm);
-  ctx.moveTo(x + arm, y - arm);
-  ctx.lineTo(x - arm, y + arm);
-  ctx.stroke();
+  const arm = 12 * scale;
+  strokeMark(ctx, () => {
+    ctx.beginPath();
+    ctx.moveTo(x - arm, y - arm);
+    ctx.lineTo(x + arm, y + arm);
+    ctx.moveTo(x + arm, y - arm);
+    ctx.lineTo(x - arm, y + arm);
+  }, "#ff4b4b", scale);
 }
 
 export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}) {
@@ -131,22 +126,11 @@ export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}
       ctx.fillText(text, placed.numberX, places.y);
     }
     const verdict = verdicts[key];
-    if (verdict?.point) {
-      const x = verdict.point[0] * width;
-      const y = verdict.point[1] * height;
-      if (verdict.ok) drawBurst(ctx, x, y, scale, color);
-      else drawCross(ctx, x, y, scale);
-      continue;
-    }
-    const point = points?.[key];
-    if (!point) continue;
-    ctx.fillStyle = color;
-    ctx.strokeStyle = "#102b37";
-    ctx.lineWidth = 3 * scale;
-    ctx.beginPath();
-    ctx.arc(point[0] * width, point[1] * height, 7 * scale, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (!verdict?.point) continue;
+    const x = verdict.point[0] * width;
+    const y = verdict.point[1] * height;
+    if (verdict.ok) drawCheck(ctx, x, y, scale, color);
+    else drawCross(ctx, x, y, scale);
   }
   ctx.restore();
 }

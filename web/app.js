@@ -1,7 +1,7 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=flash-1";
+import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=check-1";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { openCapture, recorderMime } from "./record.js?v=video-1";
@@ -60,8 +60,8 @@ function syncMethodCopy() {
     ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。只看兩腳離地與落地，不定位左右手。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
-    ? "左右腳計次只看兩腳，不定位左右手。定位點跟著腳移動。左腳、右腳和數字固定在畫面上方。"
-    : "影片留在這支手機，不會上傳。定位點跟著腳移動。左腳、右腳和數字固定在畫面上方。";
+    ? "左右腳計次只看兩腳，不定位左右手。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。"
+    : "影片留在這支手機，不會上傳。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。";
   $("session-hint").textContent = both
     ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"
     : "右腳尖穩定後會自動開始，不必走回手機按鍵。";
