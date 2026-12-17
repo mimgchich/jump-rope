@@ -19,10 +19,15 @@ export const LANDING_FLASH = 0.4;
 const FOOT_LABELS = { left: "左腳", right: "右腳" };
 const FOOT_COLORS = { left: "#ff8ad4", right: "#6effbd" };
 
-export function fixedFootPlaces(width) {
+export function footScreenSide(key) {
+  return key === "left" ? "right" : "left";
+}
+
+export function fixedFootPlaces(width, height) {
   const scale = width / 360;
+  const margin = 28 * scale;
   return {
-    y: 28 * scale,
+    y: height - margin,
     leftEdge: 16 * scale,
     rightEdge: width - 16 * scale,
     gap: 8 * scale,
@@ -97,7 +102,7 @@ function drawCross(ctx, x, y, scale) {
 }
 
 export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}) {
-  const places = fixedFootPlaces(width);
+  const places = fixedFootPlaces(width, height);
   const { scale } = places;
   ctx.save();
   ctx.textBaseline = "middle";
@@ -109,8 +114,9 @@ export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}
     const text = typeof tally === "number" ? String(tally) : "";
     ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
     const countWidth = text ? ctx.measureText(text).width : 0;
-    const edge = key === "left" ? places.leftEdge : places.rightEdge;
-    const placed = footReadout(edge, key === "left" ? "left" : "right", countWidth, places.gap);
+    const side = footScreenSide(key);
+    const edge = side === "left" ? places.leftEdge : places.rightEdge;
+    const placed = footReadout(edge, side, countWidth, places.gap);
     ctx.lineWidth = 4 * scale;
     ctx.strokeStyle = "#102b37";
     ctx.fillStyle = "#ffffff";
