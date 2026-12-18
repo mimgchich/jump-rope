@@ -3,7 +3,7 @@
 export const ALGORITHM = "running-v2";
 const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
-const MIN_SPACING = 0.185;
+const MIN_SPACING = 0.15;
 
 export const BOTH_ALGORITHM = "both-land-v1";
 const SLOW_RATIO = 1.75;

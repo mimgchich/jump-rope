@@ -1,4 +1,4 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=sense-1";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=sense-2";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
 import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=sense-1";

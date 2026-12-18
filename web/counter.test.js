@@ -206,7 +206,7 @@ test("landing together or slowing down alone stays successful", () => {
   assert.ok(alternating.every((group) => group.reason === ""));
 });
 
-test("crests closer than 0.185 seconds merge into one landing", () => {
+test("crests closer than 0.15 seconds merge into one landing", () => {
   const bump = (frame, center, width, height) => {
     const u = (frame - center) / width;
     return Math.abs(u) < 1 ? height * (1 - u * u) : 0;
@@ -223,8 +223,8 @@ test("crests closer than 0.185 seconds merge into one landing", () => {
       weak_toe: false,
     };
   });
-  assert.equal(count(make(11), 0.9, 0.02, 0, 1.4).length, 1);
-  assert.equal(count(make(12), 0.9, 0.02, 0, 1.4).length, 2);
+  assert.equal(count(make(8), 0.9, 0.02, 0, 1.4).length, 1);
+  assert.equal(count(make(10), 0.9, 0.02, 0, 1.4).length, 2);
 });
 
 test("the clearer lift is used when the ankle rises more than the toe", () => {
