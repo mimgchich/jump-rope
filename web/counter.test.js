@@ -159,17 +159,18 @@ test("a slow landing fails only when the other foot also lands within 0.5 second
   const groups = countLandings(samples, 0.02, 0.2, 3.2);
   assert.ok(groups.length >= 6);
   const failed = groups.filter((group) => group.reason === BOTH_FAIL);
-  assert.equal(failed.length, 1);
-  const index = groups.indexOf(failed[0]);
-  assert.ok(index < groups.length - 1);
-  assert.ok(oppositeGap(samples, groups, index) <= 0.5);
-  const gap = samples[groups[index + 1].end].t - samples[groups[index].end].t;
-  const others = groups.slice(0, -1).map((group, i) => samples[groups[i + 1].end].t - samples[group.end].t)
-    .filter((_, i) => i !== index);
-  const typical = others.sort((a, b) => a - b)[Math.floor(others.length / 2)];
-  assert.ok(gap > typical * 1.75);
+  assert.equal(failed.length, 2);
+  assert.equal(new Set(failed.map((group) => group.foot)).size, 2);
+  const landed = failed.map((group) => samples[group.end].t).sort((a, b) => a - b);
+  assert.ok(landed[1] - landed[0] <= 0.5);
+  const slow = failed.find((group) => {
+    const index = groups.indexOf(group);
+    if (index >= groups.length - 1) return false;
+    return samples[groups[index + 1].end].t - samples[group.end].t > 0.5;
+  });
+  assert.ok(slow);
   assert.ok(groups.every((group) => group.reason === "" || group.reason === BOTH_FAIL));
-  assert.ok(groups.filter((group) => !group.reason).length >= groups.length - 1);
+  assert.equal(groups.filter((group) => !group.reason).length, groups.length - 2);
 });
 
 test("a slow landing stays successful when the other foot is more than 0.5 seconds away", () => {

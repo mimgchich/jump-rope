@@ -17,7 +17,7 @@ const overlay = $("overlay");
 
 let duration = 30;
 let method = "right";
-let shoe = 0.005;
+let shoe = 0.001;
 let offset = 0;
 let stream = null;
 let recorder = null;
@@ -72,8 +72,8 @@ function settings() {
   method = document.querySelector("input[name=method]:checked").value;
   shoe = Number($("shoe").value) / 100;
   offset = Number($("offset").value);
-  if (!(shoe >= 0.002 && shoe <= 0.1 && offset >= 0)) {
-    throw new Error("最小起伏請填 0.2 至 10，起算秒數請填非負數。");
+  if (!(shoe >= 0.001 && shoe <= 0.1 && offset >= 0)) {
+    throw new Error("最小起伏請填 0.1 至 10，起算秒數請填非負數。");
   }
 }
 

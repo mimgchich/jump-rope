@@ -266,14 +266,14 @@ export function countLandings(samples, shoe, start, stop) {
     ground: item.ground,
     assisted: false,
   }));
-  const together = new Set();
+  const partners = groups.map(() => []);
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) {
       const gap = times[groups[j].end] - times[groups[i].end];
       if (gap > TOGETHER) break;
       if (groups[i].foot !== groups[j].foot) {
-        together.add(i);
-        together.add(j);
+        partners[i].push(j);
+        partners[j].push(i);
       }
     }
   }
@@ -290,7 +290,9 @@ export function countLandings(samples, shoe, start, stop) {
   groups.forEach((group, index) => {
     const gap = steps[index];
     const slow = typical != null && gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA;
-    group.reason = together.has(index) && slow ? BOTH_FAIL : "";
+    if (!partners[index].length || !slow) return;
+    group.reason = BOTH_FAIL;
+    for (const other of partners[index]) groups[other].reason = BOTH_FAIL;
   });
   return groups;
 }
