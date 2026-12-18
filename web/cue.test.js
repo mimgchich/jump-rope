@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { count } from "./counter.js";
-import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
+import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js";
 
 function step(i, t) {
   const u = (i % 36) / 36;
@@ -25,6 +25,12 @@ function block(origin, frameOffset) {
 test("opening countdown is five, four, three, two, one, then start", () => {
   assert.deepEqual(OPENING, ["5", "4", "3", "2", "1", "開始"]);
   assert.equal(announcement(30), "三十秒一迴旋跑步跳");
+});
+
+test("the 30 second clock starts after 開始 has been spoken", () => {
+  assert.equal(openingHold("5"), 1000);
+  assert.equal(openingHold("開始"), 1100);
+  assert.deepEqual(scoredWindow(12.5, 30), { start: 12.5, stop: 42.5 });
 });
 
 test("the scored window begins at 開始 and lasts the chosen duration", () => {

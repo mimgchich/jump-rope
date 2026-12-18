@@ -20,14 +20,22 @@ function utterance(text) {
   return spoken;
 }
 
-function speak(text) {
+function speak(text, options = {}) {
   if (!enabled || !text || !("speechSynthesis" in globalThis)) return Promise.resolve();
+  const minimumMs = options.minimumMs || 0;
+  const maximumMs = options.maximumMs || Math.min(8000, Math.max(1200, String(text).length * 280));
   const tokens = speak.tokens || (speak.tokens = { current: 0 });
   const token = ++tokens.current;
+  const begun = performance.now();
   return new Promise((resolve) => {
     let settled = false;
     const done = () => {
       if (settled) return;
+      const remain = minimumMs - (performance.now() - begun);
+      if (remain > 30) {
+        setTimeout(done, remain);
+        return;
+      }
       settled = true;
       if (token === tokens.current) afterSpeech();
       resolve();
@@ -50,7 +58,7 @@ function speak(text) {
     } else {
       start();
     }
-    setTimeout(done, Math.min(8000, Math.max(1200, String(text).length * 280)));
+    setTimeout(done, Math.max(maximumMs, minimumMs));
   });
 }
 
@@ -70,6 +78,6 @@ export function say(text) {
   speak(text);
 }
 
-export function speakAndWait(text) {
-  return speak(text);
+export function speakAndWait(text, options) {
+  return speak(text, options);
 }

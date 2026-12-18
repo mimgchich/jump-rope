@@ -3,9 +3,9 @@ import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
 import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=sense-1";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
-import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
+import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js?v=clock-1";
 import { openCapture, recorderMime } from "./record.js?v=video-1";
-import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=video-1";
+import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=clock-1";
 
 const $ = (id) => document.getElementById(id);
 const home = $("home");
@@ -309,12 +309,13 @@ function createRecorder(source) {
   }
 }
 
-function armRecorder(source) {
+function armRecorder(source, shouldFinish = () => true) {
   const created = createRecorder(source);
   recorder = created;
   let closed = false;
   const finishOnce = () => {
     if (closed || recorder !== created) return;
+    if (!shouldFinish()) return;
     closed = true;
     finishRecording().catch((error) => fail(error.message));
   };
@@ -379,8 +380,12 @@ function startRecord() {
   liveCounts = null;
   liveGroups = [];
   liveCountAt = 0;
+  const began = performance.now();
+  const elapsedNow = () => (performance.now() - began) / 1000;
+  const timeToStop = () => cancelled || (jumpStop != null && elapsedNow() >= jumpStop + 1 - 0.05);
+  let recorderRestarts = 0;
   try {
-    recorder = armRecorder(stream);
+    recorder = armRecorder(stream, timeToStop);
   } catch {
     fail("這個瀏覽器不能在頁面裡錄影。請改從相簿選已拍好的影片。");
     return;
@@ -388,8 +393,6 @@ function startRecord() {
   recording = true;
   jumpStart = null;
   jumpStop = null;
-  const began = performance.now();
-  const elapsedNow = () => (performance.now() - began) / 1000;
   let closingSpoken = "";
   const tick = () => {
     if (cancelled) return;
@@ -419,8 +422,24 @@ function startRecord() {
     }
     const end = jumpStop == null ? duration + 12 : jumpStop + 1;
     $("progress").value = Math.min(100, 100 * elapsed / end);
-    if (jumpStop != null && elapsed >= jumpStop + 1) {
-      recorder.stop();
+    if (recorder?.state !== "recording" && !timeToStop()) {
+      const live = stream?.getVideoTracks().some((track) => track.readyState === "live");
+      if (live && recorderRestarts < 2) {
+        recorderRestarts += 1;
+        try {
+          recorder = armRecorder(stream, timeToStop);
+        } catch {
+          // 鏡頭還在，這一段仍等到「開始」之後的預定時間才結束。
+        }
+      }
+    }
+    if (timeToStop() && jumpStop != null) {
+      try {
+        if (recorder && recorder.state !== "inactive") recorder.stop();
+        else finishRecording().catch((error) => fail(error.message));
+      } catch {
+        finishRecording().catch((error) => fail(error.message));
+      }
       return;
     }
     frameId = requestAnimationFrame(tick);
@@ -432,18 +451,16 @@ function startRecord() {
 
 async function speakOpening(elapsedNow) {
   showCue("準備", announcement(duration));
-  await speakAndWait(announcement(duration));
+  await speakAndWait(announcement(duration), { minimumMs: 2200, maximumMs: 5000 });
   for (const word of OPENING) {
     if (cancelled || !recording) return;
     showCue(word === "開始" ? "開始" : "預備倒數", word);
-    say(word);
-    if (word === "開始") {
-      const window = scoredWindow(elapsedNow(), duration);
-      jumpStart = window.start;
-      jumpStop = window.stop;
-      return;
-    }
-    await wait(1000);
+    await speakAndWait(word, { minimumMs: openingHold(word), maximumMs: 2000 });
+    if (word !== "開始" || cancelled || !recording) continue;
+    const window = scoredWindow(elapsedNow(), duration);
+    jumpStart = window.start;
+    jumpStop = window.stop;
+    return;
   }
 }
 

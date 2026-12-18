@@ -4,6 +4,10 @@ export function announcement(duration) {
   return { 30: "三十秒", 60: "一分鐘", 120: "二分鐘" }[duration] + "一迴旋跑步跳";
 }
 
+export function openingHold(word) {
+  return word === "開始" ? 1100 : 1000;
+}
+
 export function scoredWindow(startAt, duration) {
   if (!(startAt >= 0) || !(duration > 0)) throw new Error("計時起點無效");
   return { start: startAt, stop: startAt + duration };
