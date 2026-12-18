@@ -1,7 +1,7 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=both-3";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=sense-1";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=check-3";
+import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=sense-1";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, scoredWindow } from "./cue.js";
 import { openCapture, recorderMime } from "./record.js?v=video-1";

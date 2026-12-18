@@ -3,7 +3,7 @@
 export const ALGORITHM = "running-v2";
 const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
-const MIN_SPACING = 0.18;
+const MIN_SPACING = 0.185;
 
 export const BOTH_ALGORITHM = "both-land-v1";
 const SLOW_RATIO = 1.75;
@@ -16,6 +16,61 @@ export function footPoint(sample, side) {
   if (!sample) return null;
   if (side === "left") return sample.left_foot || sample.left_toe || sample.left_ankle || null;
   return sample.right_foot || sample.toe || sample.right_ankle || null;
+}
+
+function trackPoint(sample, side, track) {
+  if (!sample) return null;
+  if (side === "left") return track === "ankle" ? sample.left_ankle : sample.left_toe;
+  return track === "ankle" ? sample.right_ankle : sample.toe;
+}
+
+export function judgedPoint(sample, side, track) {
+  return trackPoint(sample, side, track) || footPoint(sample, side);
+}
+
+function trackRange(samples, indexes, side, track) {
+  let low = Infinity;
+  let high = -Infinity;
+  let count = 0;
+  for (const index of indexes) {
+    const point = trackPoint(samples[index], side, track);
+    if (!point) continue;
+    count += 1;
+    low = Math.min(low, point[1]);
+    high = Math.max(high, point[1]);
+  }
+  return count >= 2 ? high - low : -1;
+}
+
+function gapSegments(samples, indexes) {
+  const breaks = [];
+  for (let i = 1; i < indexes.length; i++) {
+    if (samples[indexes[i]].t - samples[indexes[i - 1]].t > MAX_GAP) breaks.push(i);
+  }
+  const parts = [];
+  let offset = 0;
+  for (const cut of [...breaks, indexes.length]) {
+    const ids = indexes.slice(offset, cut);
+    offset = cut;
+    if (ids.length >= 4) parts.push(ids);
+  }
+  return parts;
+}
+
+function clearerSegments(samples, side) {
+  const known = [];
+  samples.forEach((sample, index) => {
+    if (trackPoint(sample, side, "toe") || trackPoint(sample, side, "ankle")) known.push(index);
+  });
+  const segments = [];
+  for (const ids of gapSegments(samples, known)) {
+    const toeRange = trackRange(samples, ids, side, "toe");
+    const ankleRange = trackRange(samples, ids, side, "ankle");
+    const track = ankleRange > toeRange ? "ankle" : "toe";
+    const present = ids.filter((index) => trackPoint(samples[index], side, track));
+    for (const part of gapSegments(samples, present)) segments.push({ ids: part, track });
+  }
+  return segments;
 }
 
 export function calibration(samples) {
@@ -173,21 +228,12 @@ export function count(samples, baseline, shoe, start, stop) {
       || !(shoe > 0) || !(stop > start)) {
     throw new Error("時間或最小起伏設定無效");
   }
-  const y = samples.map((sample) => (sample.toe ? sample.toe[1] : Number.NaN));
-  const known = y.flatMap((value, index) => (Number.isFinite(value) ? [index] : []));
-  const breaks = [];
-  for (let i = 1; i < known.length; i++) {
-    if (times[known[i]] - times[known[i - 1]] > MAX_GAP) breaks.push(i);
-  }
   const groups = [];
-  let offset = 0;
-  for (const cut of [...breaks, known.length]) {
-    const ids = known.slice(offset, cut);
-    offset = cut;
-    if (ids.length < 4) continue;
+  for (const segment of clearerSegments(samples, "right")) {
+    const ids = segment.ids;
     let previous = Math.max(ids[0], searchsorted(times, start));
     const segmentTimes = ids.map((index) => times[index]);
-    const segmentY = smooth(ids.map((index) => y[index]));
+    const segmentY = smooth(ids.map((index) => trackPoint(samples[index], "right", segment.track)[1]));
     for (const [a, p, b, ground, lift] of arcs(segmentTimes, segmentY, shoe)) {
       const takeoff = ids[a];
       const end = ids[b];
@@ -196,7 +242,7 @@ export function count(samples, baseline, shoe, start, stop) {
       const window = samples.slice(begin, end + 1);
       let reason = lift < shoe ? "起伏高度偏小" : "";
       const arc = samples.slice(ids[a - 1], end + 1);
-      const weak = arc.some((sample) => sample.weak_toe);
+      const weak = segment.track === "toe" && arc.some((sample) => sample.weak_toe);
       const assisted = weak && kneeConfirms(arc, times[ids[p]], shoe);
       if (weak && !assisted) reason = "腳尖不清，右膝未能確認";
       groups.push({
@@ -208,6 +254,7 @@ export function count(samples, baseline, shoe, start, stop) {
         reason,
         ground,
         assisted,
+        track: segment.track,
       });
       previous = end;
     }
@@ -217,28 +264,16 @@ export function count(samples, baseline, shoe, start, stop) {
 
 function footLandings(samples, side, shoe, start, stop) {
   const times = samples.map((sample) => sample.t);
-  const y = samples.map((sample) => {
-    const point = footPoint(sample, side);
-    return point ? point[1] : Number.NaN;
-  });
-  const known = y.flatMap((value, index) => (Number.isFinite(value) ? [index] : []));
-  const breaks = [];
-  for (let i = 1; i < known.length; i++) {
-    if (times[known[i]] - times[known[i - 1]] > MAX_GAP) breaks.push(i);
-  }
   const landings = [];
-  let offset = 0;
-  for (const cut of [...breaks, known.length]) {
-    const ids = known.slice(offset, cut);
-    offset = cut;
-    if (ids.length < 4) continue;
+  for (const segment of clearerSegments(samples, side)) {
+    const ids = segment.ids;
     const segmentTimes = ids.map((index) => times[index]);
-    const segmentY = smooth(ids.map((index) => y[index]));
+    const segmentY = smooth(ids.map((index) => trackPoint(samples[index], side, segment.track)[1]));
     for (const [a, , b, ground, lift] of arcs(segmentTimes, segmentY, shoe)) {
       const takeoff = ids[a];
       const end = ids[b];
       if (times[end] < start || times[end] >= stop || lift < shoe) continue;
-      landings.push({ takeoff, end, ground, lift });
+      landings.push({ takeoff, end, ground, lift, track: segment.track });
     }
   }
   return landings;
@@ -265,6 +300,7 @@ export function countLandings(samples, shoe, start, stop) {
     reason: "",
     ground: item.ground,
     assisted: false,
+    track: item.track,
   }));
   const partners = groups.map(() => []);
   for (let i = 0; i < groups.length; i++) {

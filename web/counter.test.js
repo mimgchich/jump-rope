@@ -206,6 +206,38 @@ test("landing together or slowing down alone stays successful", () => {
   assert.ok(alternating.every((group) => group.reason === ""));
 });
 
+test("crests closer than 0.185 seconds merge into one landing", () => {
+  const bump = (frame, center, width, height) => {
+    const u = (frame - center) / width;
+    return Math.abs(u) < 1 ? height * (1 - u * u) : 0;
+  };
+  const make = (gapFrames) => Array.from({ length: 80 }, (_, frame) => {
+    const rise = Math.max(bump(frame, 20, 8, 0.08), bump(frame, 20 + gapFrames, 8, 0.08));
+    return {
+      frame,
+      t: frame / 60,
+      toe: [0.4, 0.9 - rise],
+      left: [0.7, 0.5],
+      right: [0.3, 0.5],
+      knee_y: null,
+      weak_toe: false,
+    };
+  });
+  assert.equal(count(make(11), 0.9, 0.02, 0, 1.4).length, 1);
+  assert.equal(count(make(12), 0.9, 0.02, 0, 1.4).length, 2);
+});
+
+test("the clearer lift is used when the ankle rises more than the toe", () => {
+  const samples = series().map((sample) => ({
+    ...sample,
+    toe: [0.4, 0.9],
+    right_ankle: sample.toe,
+  }));
+  const groups = evaluate(samples);
+  assert.equal(groups.length, 3);
+  assert.ok(groups.every((group) => group.track === "ankle" && group.reason === ""));
+});
+
 test("a foot is still counted from the ankle when the toe is missing", () => {
   const samples = bothSeries({ frames: 120 }).map((sample) => ({
     ...sample,

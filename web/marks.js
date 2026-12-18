@@ -1,4 +1,4 @@
-import { footPoint } from "./counter.js";
+import { footPoint, judgedPoint } from "./counter.js";
 
 const HOLD_GAP = 0.2;
 
@@ -61,7 +61,7 @@ export function footVerdicts(run, reviews, time) {
     const at = run.samples?.[group.end]?.t;
     if (!Number.isFinite(at) || time < at || time >= at + LANDING_FLASH) continue;
     const foot = group.foot === "left" ? "left" : "right";
-    const point = footPoint(run.samples[group.end], foot);
+    const point = judgedPoint(run.samples[group.end], foot, group.track) || footPoint(run.samples[group.end], foot);
     if (!point) continue;
     verdicts[foot] = { ok: reviews?.[index] ?? !group.reason, point };
   }
