@@ -261,6 +261,27 @@ test("crests closer than 0.15 seconds merge into one landing", () => {
   assert.equal(count(make(10), 0.9, 0.02, 0, 1.4).length, 2);
 });
 
+test("same-foot landings closer than 0.15 seconds keep only the first", () => {
+  const close = landSeries({ frames: 90, right: [0.5, 0.62], left: [], air: 0.08 });
+  const closeGroups = countLandings(close, 0.02, 0.2, 1.2).filter((group) => group.foot === "right");
+  assert.equal(closeGroups.length, 1);
+
+  const apart = landSeries({ frames: 90, right: [0.5, 0.72], left: [], air: 0.08 });
+  const apartGroups = countLandings(apart, 0.02, 0.2, 1.2).filter((group) => group.foot === "right");
+  assert.equal(apartGroups.length, 2);
+});
+
+test("a brief switch from toe to heel does not invent a landing", () => {
+  const samples = landSeries({ frames: 80, right: [], left: [] }).map((sample) => {
+    if (sample.t >= 0.4 && sample.t < 0.45) {
+      return { ...sample, toe: null, right_heel: [0.55, 0.82] };
+    }
+    return { ...sample, right_heel: [0.55, 0.92] };
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.1);
+  assert.equal(groups.filter((group) => group.foot === "right").length, 0);
+});
+
 test("a heel is used when the toe is missing", () => {
   const samples = landSeries({ frames: 120, right: [0.4, 1.0], left: [0.7, 1.3] }).map((sample) => ({
     ...sample,

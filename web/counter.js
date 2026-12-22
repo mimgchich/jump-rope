@@ -5,7 +5,7 @@ const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.15;
 
-export const BOTH_ALGORITHM = "both-land-v2";
+export const BOTH_ALGORITHM = "both-land-v3";
 const TOGETHER_FAIL = "雙腳同時落地";
 const BOTH_JUMP = "雙腳跳";
 
@@ -17,6 +17,31 @@ export function footPoint(sample, side) {
 
 function trackPoint(sample, side) {
   return footPoint(sample, side);
+}
+
+function footTrack(sample, side) {
+  if (!sample) return null;
+  if (side === "left") {
+    if (sample.left_toe) return { point: sample.left_toe, track: "toe" };
+    if (sample.left_heel) return { point: sample.left_heel, track: "heel" };
+    return null;
+  }
+  if (sample.toe) return { point: sample.toe, track: "toe" };
+  if (sample.right_heel) return { point: sample.right_heel, track: "heel" };
+  return null;
+}
+
+function trackSegments(samples, side) {
+  const parts = [];
+  for (const track of ["toe", "heel"]) {
+    const indexes = [];
+    samples.forEach((sample, index) => {
+      const found = footTrack(sample, side);
+      if (found?.track === track) indexes.push(index);
+    });
+    for (const ids of gapSegments(samples, indexes)) parts.push({ ids, track });
+  }
+  return parts;
 }
 
 export function judgedPoint(sample, side) {
@@ -232,9 +257,9 @@ export function count(samples, baseline, shoe, start, stop) {
 function toeHolds(samples, side, shoe, start, stop) {
   const times = samples.map((sample) => sample.t);
   const holds = [];
-  for (const segment of clearerSegments(samples, side)) {
+  for (const segment of trackSegments(samples, side)) {
     const ids = segment.ids;
-    const y = ids.map((index) => trackPoint(samples[index], side)[1]);
+    const y = ids.map((index) => footTrack(samples[index], side).point[1]);
     let ground = y[0];
     let lifted = false;
     let takeoff = 0;
@@ -251,6 +276,7 @@ function toeHolds(samples, side, shoe, start, stop) {
         holdEnd,
         airStart: times[began],
         ground: groundY,
+        track: segment.track,
       });
     };
     for (let i = 1; i < y.length; i++) {
@@ -287,7 +313,13 @@ function toeHolds(samples, side, shoe, start, stop) {
       remember(ids[bottom], ids[takeoff], times[ids[bottom]], times[ids[last]], y[bottom]);
     }
   }
-  return holds;
+  holds.sort((a, b) => a.holdStart - b.holdStart);
+  const kept = [];
+  for (const hold of holds) {
+    if (kept.length && hold.holdStart - kept[kept.length - 1].holdStart < MIN_SPACING) continue;
+    kept.push(hold);
+  }
+  return kept;
 }
 
 function overlaps(a, b) {
@@ -319,7 +351,7 @@ export function countLandings(samples, shoe, start, stop) {
     reason: "",
     ground: item.ground,
     assisted: false,
-    track: "toe",
+    track: item.track,
     holdStart: item.holdStart,
     holdEnd: item.holdEnd,
     airStart: item.airStart,
