@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LANDING_FLASH, fixedFootPlaces, footReadout, footScreenSide, footVerdicts, poseAt, successCounts } from "./marks.js";
+import { LANDING_FLASH, besideFoot, fixedFootPlaces, footReadout, footScreenSide, footVerdicts, poseAt, successCounts } from "./marks.js";
 
 test("foot labels and counts sit at the top, with the feet swapped on screen", () => {
   const places = fixedFootPlaces(360, 480);
@@ -52,7 +52,19 @@ test("success counts appear when playback reaches that landing", () => {
   assert.deepEqual(successCounts(run, { 0: false }, 2), { left: 0, right: 0 });
 });
 
-test("a both-foot landing shows a check through the lowest-point interval", () => {
+test("a success count sits beside the foot and stays inside the frame", () => {
+  const left = besideFoot([0.2, 0.8], [0.7, 0.8], 360, 480, 36);
+  const right = besideFoot([0.7, 0.8], [0.2, 0.8], 360, 480, 36);
+  assert.ok(left[0] < 0.2 * 360);
+  assert.ok(right[0] > 0.7 * 360);
+  assert.ok(Math.abs(left[0] - 0.2 * 360) >= 28);
+  assert.ok(Math.abs(right[0] - 0.7 * 360) >= 28);
+  const edge = besideFoot([0.02, 0.9], [0.2, 0.9], 360, 480, 36);
+  assert.ok(edge[0] >= 18);
+  assert.ok(edge[0] <= 342);
+});
+
+test("a both-foot landing shows the running count through the lowest-point interval", () => {
   const run = {
     method: "both",
     samples: [
@@ -66,7 +78,7 @@ test("a both-foot landing shows a check through the lowest-point interval", () =
   };
   assert.deepEqual(footVerdicts(run, {}, 0.9), { left: null, right: null });
   const atLanding = footVerdicts(run, {}, 1.1);
-  assert.equal(atLanding.left.mark, "check");
+  assert.equal(atLanding.left.mark, "count");
   assert.equal(atLanding.right.mark, "x");
   assert.deepEqual(footVerdicts(run, {}, 1.3), { left: null, right: null });
   assert.equal(successCounts(run, {}, 1).left, 1);
@@ -84,7 +96,7 @@ test("the earlier foot shows -1 and loses the count when the other foot lands la
     ],
   };
   assert.equal(successCounts(run, {}, 1.1).right, 1);
-  assert.equal(footVerdicts(run, {}, 1.1).right.mark, "check");
+  assert.equal(footVerdicts(run, {}, 1.1).right.mark, "count");
   assert.equal(successCounts(run, {}, 1.2).right, 0);
   assert.equal(footVerdicts(run, {}, 1.2).right.mark, "-1");
   assert.equal(footVerdicts(run, {}, 1.2).left.mark, "x");

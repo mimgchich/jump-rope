@@ -70,7 +70,7 @@ export function footVerdicts(run, reviews, time) {
       } else if (reviewed == null && group.adjust === -1 && time >= group.adjustAt) {
         verdicts[foot] = { ok: false, point: live, mark: "-1" };
       } else {
-        verdicts[foot] = { ok: true, point: live, mark: "check" };
+        verdicts[foot] = { ok: true, point: live, mark: "count" };
       }
       continue;
     }
@@ -96,13 +96,28 @@ function strokeMark(ctx, draw, color, scale) {
   ctx.stroke();
 }
 
-function drawCheck(ctx, x, y, scale, color) {
-  strokeMark(ctx, () => {
-    ctx.beginPath();
-    ctx.moveTo(x - 12 * scale, y);
-    ctx.lineTo(x - 3 * scale, y + 10 * scale);
-    ctx.lineTo(x + 14 * scale, y - 12 * scale);
-  }, color, scale);
+export function besideFoot(point, other, width, height, gap) {
+  const x = point[0] * width;
+  const y = point[1] * height;
+  let dir = point[0] < 0.5 ? -1 : 1;
+  if (other) dir = point[0] <= other[0] ? -1 : 1;
+  let nx = x + dir * gap;
+  if (nx < gap * 0.6) nx = x + gap;
+  if (nx > width - gap * 0.6) nx = x - gap;
+  nx = Math.min(width - gap * 0.5, Math.max(gap * 0.5, nx));
+  const ny = Math.min(height - gap * 0.4, Math.max(gap * 0.4, y - gap * 0.25));
+  return [nx, ny];
+}
+
+function drawCount(ctx, x, y, scale, color, text) {
+  ctx.font = `700 ${Math.round(28 * scale)}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 5 * scale;
+  ctx.strokeStyle = "#102b37";
+  ctx.fillStyle = color;
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
 }
 
 function drawMinus(ctx, x, y, scale) {
@@ -159,10 +174,10 @@ export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}
     }
     const verdict = verdicts[key];
     if (!verdict?.point) continue;
-    const x = verdict.point[0] * width;
-    const y = verdict.point[1] * height;
+    const other = points?.[key === "left" ? "right" : "left"] || null;
+    const [x, y] = besideFoot(verdict.point, other, width, height, 36 * scale);
     if (verdict.mark === "-1") drawMinus(ctx, x, y, scale);
-    else if (verdict.ok) drawCheck(ctx, x, y, scale, color);
+    else if (verdict.ok) drawCount(ctx, x, y, scale, color, text || "1");
     else drawCross(ctx, x, y, scale);
   }
   ctx.restore();
