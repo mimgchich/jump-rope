@@ -82,15 +82,20 @@ test("a gap longer than 0.105 seconds does not invent a landing", () => {
   assert.ok(groups.every((group) => samples[group.end].t < 0.7 || samples[group.takeoff].t > 0.9));
 });
 
-test("a visible right toe is counted without the knee", () => {
+test("weak toe needs right-knee confirmation", () => {
   const samples = series().map((sample) => ({
     ...sample,
     weak_toe: true,
-    knee_y: null,
+    knee_y: sample.toe[1],
+    right_knee: sample.toe,
   }));
-  const groups = evaluate(samples);
-  assert.equal(groups.length, 3);
-  assert.ok(groups.every((group) => group.reason === "" && !group.assisted));
+  const confirmed = evaluate(samples);
+  assert.equal(confirmed.length, 3);
+  assert.ok(confirmed.every((group) => group.reason === "" && group.assisted));
+
+  const rejected = evaluate(samples.map((sample) => ({ ...sample, knee_y: null, right_knee: null })));
+  assert.equal(rejected.length, 3);
+  assert.ok(rejected.every((group) => group.reason === "腳尖不清，右膝未能確認" && !group.assisted));
 });
 
 test("standing calibration needs a stable visible toe", () => {
@@ -186,11 +191,17 @@ test("a lowest point counts even when it lasts only 0.05 seconds", () => {
   assert.ok(right[0].holdEnd > right[0].holdStart);
 });
 
-test("a toe lift smaller than the minimum-lift setting still counts", () => {
+test("a toe lift smaller than the minimum-lift setting does not count", () => {
   const samples = landSeries({ frames: 80, right: [0.5], left: [] }).map((sample) => ({
     ...sample,
     toe: [0.55, 0.9 - (0.9 - sample.toe[1]) * 0.1],
   }));
+  const groups = countLandings(samples, 0.02, 0.2, 1.1);
+  assert.equal(groups.filter((group) => group.foot === "right").length, 0);
+});
+
+test("a toe lift of at least the minimum-lift setting counts", () => {
+  const samples = landSeries({ frames: 80, right: [0.5], left: [] });
   const groups = countLandings(samples, 0.02, 0.2, 1.1);
   assert.equal(groups.filter((group) => group.foot === "right").length, 1);
 });
@@ -250,23 +261,14 @@ test("crests closer than 0.15 seconds merge into one landing", () => {
   assert.equal(count(make(10), 0.9, 0.02, 0, 1.4).length, 2);
 });
 
-test("an ankle point is ignored when the toe stays flat", () => {
-  const samples = series().map((sample) => ({
-    ...sample,
-    toe: [0.4, 0.9],
-    right_ankle: sample.toe,
-  }));
-  assert.equal(evaluate(samples).length, 0);
-});
-
-test("a missing toe is not replaced by the ankle", () => {
+test("a heel is used when the toe is missing", () => {
   const samples = landSeries({ frames: 120, right: [0.4, 1.0], left: [0.7, 1.3] }).map((sample) => ({
     ...sample,
     left_toe: null,
-    left_ankle: [0.42, 0.9],
+    left_heel: sample.left_toe,
   }));
   const groups = countLandings(samples, 0.02, 0.2, 1.6);
-  assert.equal(groups.filter((group) => group.foot === "left").length, 0);
+  assert.ok(groups.some((group) => group.foot === "left"));
   assert.ok(groups.some((group) => group.foot === "right"));
 });
 

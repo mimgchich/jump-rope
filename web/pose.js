@@ -43,18 +43,26 @@ export function resetPoseClock() {
 export function sampleFromMarks(marks, frame, t) {
   const toe = point(marks, 32, 0.35);
   const leftToe = point(marks, 31, 0.35);
+  const rightHeel = point(marks, 30, 0.35);
+  const leftHeel = point(marks, 29, 0.35);
+  const rightKnee = point(marks, 26, 0.45);
+  const leftKnee = point(marks, 25, 0.45);
   return {
     frame,
     t,
     toe,
     left_toe: leftToe,
+    right_heel: rightHeel,
+    left_heel: leftHeel,
+    right_knee: rightKnee,
+    left_knee: leftKnee,
     right_ankle: null,
     left_ankle: null,
-    right_foot: toe,
-    left_foot: leftToe,
+    right_foot: toe || rightHeel,
+    left_foot: leftToe || leftHeel,
     left: null,
     right: null,
-    knee_y: null,
+    knee_y: rightKnee ? rightKnee[1] : null,
     weak_toe: toe != null && point(marks, 32) == null,
     left_weak: leftToe != null && point(marks, 31) == null,
   };

@@ -11,8 +11,8 @@ const BOTH_JUMP = "雙腳跳";
 
 export function footPoint(sample, side) {
   if (!sample) return null;
-  if (side === "left") return sample.left_toe || null;
-  return sample.toe || null;
+  if (side === "left") return sample.left_toe || sample.left_heel || null;
+  return sample.toe || sample.right_heel || null;
 }
 
 function trackPoint(sample, side) {
@@ -178,6 +178,16 @@ export function wristCycles(window, hand) {
   return Math.trunc((strokes + 0.55) / 2);
 }
 
+function kneeConfirms(samples, apexTime, threshold) {
+  const visible = samples.filter((sample) => sample.knee_y != null);
+  if (visible.length < 3) return false;
+  const y = visible.map((sample) => sample.knee_y);
+  let top = 0;
+  for (let i = 1; i < y.length; i++) if (y[i] < y[top]) top = i;
+  if (Math.abs(visible[top].t - apexTime) > 0.08) return false;
+  return Math.min(Math.max(...y.slice(0, top + 1)), Math.max(...y.slice(top))) - y[top] >= threshold * 0.5;
+}
+
 export function count(samples, baseline, shoe, start, stop) {
   if (!samples.length) return [];
   const times = samples.map((sample) => sample.t);
@@ -197,7 +207,11 @@ export function count(samples, baseline, shoe, start, stop) {
       if (times[takeoff] < start || times[end] >= stop) continue;
       const begin = Math.max(previous, searchsorted(times, times[takeoff] - 0.6));
       const window = samples.slice(begin, end + 1);
-      const reason = lift < shoe ? "起伏高度偏小" : "";
+      let reason = lift < shoe ? "起伏高度偏小" : "";
+      const arc = samples.slice(ids[a - 1], end + 1);
+      const weak = arc.some((sample) => sample.weak_toe);
+      const assisted = weak && kneeConfirms(arc, times[ids[p]], shoe);
+      if (weak && !assisted) reason = "腳尖不清，右膝未能確認";
       groups.push({
         begin,
         takeoff,
@@ -206,8 +220,8 @@ export function count(samples, baseline, shoe, start, stop) {
         right_cycles: wristCycles(window, "right"),
         reason,
         ground,
-        assisted: false,
-        track: "toe",
+        assisted,
+        track: samples[end]?.toe ? "toe" : "heel",
       });
       previous = end;
     }
@@ -215,7 +229,7 @@ export function count(samples, baseline, shoe, start, stop) {
   return groups;
 }
 
-function toeHolds(samples, side, start, stop) {
+function toeHolds(samples, side, shoe, start, stop) {
   const times = samples.map((sample) => sample.t);
   const holds = [];
   for (const segment of clearerSegments(samples, side)) {
@@ -225,7 +239,10 @@ function toeHolds(samples, side, start, stop) {
     let lifted = false;
     let takeoff = 0;
     let bottom = -1;
+    let base = y[0];
+    let apex = y[0];
     const remember = (landed, began, holdStart, holdEnd, groundY) => {
+      if (base - apex < shoe) return;
       if (!(holdEnd > holdStart) || holdStart < start || holdStart >= stop) return;
       holds.push({
         takeoff: began,
@@ -243,9 +260,12 @@ function toeHolds(samples, side, start, stop) {
           lifted = true;
           takeoff = i;
           bottom = -1;
+          base = ground;
+          apex = y[i];
         }
         continue;
       }
+      if (y[i] < apex) apex = y[i];
       if (bottom < 0) {
         if (y[i] >= y[i - 1]) bottom = i;
         continue;
@@ -286,8 +306,8 @@ export function countLandings(samples, shoe, start, stop) {
     throw new Error("時間或最小起伏設定無效");
   }
   const found = [
-    ...toeHolds(samples, "left", start, stop).map((item) => ({ ...item, foot: "left" })),
-    ...toeHolds(samples, "right", start, stop).map((item) => ({ ...item, foot: "right" })),
+    ...toeHolds(samples, "left", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
+    ...toeHolds(samples, "right", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
   ].sort((a, b) => a.holdStart - b.holdStart || a.foot.localeCompare(b.foot));
   const groups = found.map((item, index) => ({
     begin: index ? found[index - 1].end : item.takeoff,
