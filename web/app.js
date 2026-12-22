@@ -1,7 +1,7 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=heel-1";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=heel-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=heel-1";
+import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=check-4";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=toe-1";
 import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js?v=clock-1";
 import { cameraVideo, openCapture, recorderMime } from "./record.js?v=camera-1";
@@ -61,7 +61,7 @@ function syncMethodCopy() {
     ? "左右腳都穩定後會自動開始錄影。腳尖看不到時改看腳跟。抬起至少達到最小起伏，再落到最低點，才算一次落地。兩腳最低點區間重疊判雙腳同時落地，兩腳一起上下判雙腳跳。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
-    ? "定位左右腳尖、腳跟和膝蓋。最低點區間內成功顯示 o，失敗顯示✖。雙腳同時落地時，先落地的腳顯示 -1 並扣回 1 次。"
+    ? "定位左右腳尖、腳跟和膝蓋。最低點區間內成功顯示✔，失敗顯示✖。雙腳同時落地時，先落地的腳顯示 -1 並扣回 1 次。"
     : "影片留在這支手機，不會上傳。定位左右腳尖、腳跟和膝蓋。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。";
   $("session-hint").textContent = both
     ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"

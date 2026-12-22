@@ -70,7 +70,7 @@ export function footVerdicts(run, reviews, time) {
       } else if (reviewed == null && group.adjust === -1 && time >= group.adjustAt) {
         verdicts[foot] = { ok: false, point: live, mark: "-1" };
       } else {
-        verdicts[foot] = { ok: true, point: live, mark: "o" };
+        verdicts[foot] = { ok: true, point: live, mark: "check" };
       }
       continue;
     }
@@ -102,13 +102,6 @@ function drawCheck(ctx, x, y, scale, color) {
     ctx.moveTo(x - 12 * scale, y);
     ctx.lineTo(x - 3 * scale, y + 10 * scale);
     ctx.lineTo(x + 14 * scale, y - 12 * scale);
-  }, color, scale);
-}
-
-function drawRing(ctx, x, y, scale, color) {
-  strokeMark(ctx, () => {
-    ctx.beginPath();
-    ctx.arc(x, y, 11 * scale, 0, Math.PI * 2);
   }, color, scale);
 }
 
@@ -168,8 +161,7 @@ export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}
     if (!verdict?.point) continue;
     const x = verdict.point[0] * width;
     const y = verdict.point[1] * height;
-    if (verdict.mark === "o") drawRing(ctx, x, y, scale, color);
-    else if (verdict.mark === "-1") drawMinus(ctx, x, y, scale);
+    if (verdict.mark === "-1") drawMinus(ctx, x, y, scale);
     else if (verdict.ok) drawCheck(ctx, x, y, scale, color);
     else drawCross(ctx, x, y, scale);
   }
