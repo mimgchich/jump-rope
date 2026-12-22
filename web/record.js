@@ -6,6 +6,15 @@ export function recorderMime(hasAudio, isSupported) {
   return (hasAudio ? WITH_AUDIO : VIDEO_ONLY).find((type) => supported(type)) || "";
 }
 
+export function cameraVideo(facing, exact = true) {
+  const mode = facing === "user" ? "user" : "environment";
+  return {
+    facingMode: exact ? { exact: mode } : { ideal: mode },
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+  };
+}
+
 export function openCapture(request, video) {
   return request({ audio: false, video });
 }

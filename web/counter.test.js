@@ -187,7 +187,7 @@ test("a slow landing stays successful when the other foot is more than 0.5 secon
 });
 
 test("fast alternating landings keep both feet instead of dropping about half", () => {
-  const samples = bothSeries({ leftEvery: 12, rightEvery: 12, leftShift: 6, frames: 150 });
+  const samples = bothSeries({ leftEvery: 20, rightEvery: 20, leftShift: 10, frames: 150 });
   const groups = countLandings(samples, 0.015, 0.15, 2.2);
   const left = groups.filter((group) => group.foot === "left").length;
   const right = groups.filter((group) => group.foot === "right").length;
@@ -197,10 +197,44 @@ test("fast alternating landings keep both feet instead of dropping about half", 
   assert.equal(groups.filter((group) => group.reason).length, 0);
 });
 
-test("landing together or slowing down alone stays successful", () => {
-  const together = countLandings(bothSeries({ leftShift: 0, frames: 120 }), 0.02, 0.2, 1.8);
-  assert.ok(together.length >= 4);
-  assert.ok(together.every((group) => group.reason === ""));
+const CLOSE_FAIL = "兩次落地相距不到 0.15 秒，等同雙腳同時落地";
+
+function closePairs(samples, groups) {
+  const pairs = [];
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const gap = samples[groups[j].end].t - samples[groups[i].end].t;
+      if (gap >= 0.15 - 1e-6) break;
+      pairs.push([groups[i], groups[j], gap]);
+    }
+  }
+  return pairs;
+}
+
+test("landings less than 0.15 seconds apart fail as both feet landing together", () => {
+  const samples = bothSeries({ leftShift: 0, frames: 120 });
+  const groups = countLandings(samples, 0.02, 0.2, 1.8);
+  const pairs = closePairs(samples, groups);
+  assert.ok(pairs.length >= 2, `close pairs ${pairs.length}`);
+  assert.ok(pairs.every(([, , gap]) => gap < 0.15));
+  assert.ok(pairs.every(([left, right]) => left.foot !== right.foot));
+  for (const [left, right] of pairs) {
+    assert.equal(left.reason, CLOSE_FAIL);
+    assert.equal(right.reason, CLOSE_FAIL);
+  }
+});
+
+test("landings exactly 0.15 seconds apart stay successful", () => {
+  const samples = bothSeries({ leftEvery: 18, rightEvery: 18, leftShift: 9, frames: 150 });
+  const groups = countLandings(samples, 0.02, 0.2, 2.2);
+  assert.ok(groups.length >= 4);
+  const gaps = groups.slice(0, -1).map((group, index) => samples[groups[index + 1].end].t - samples[group.end].t);
+  assert.ok(gaps.some((gap) => Math.abs(gap - 0.15) < 1e-9), `gaps ${gaps.join(",")}`);
+  assert.equal(closePairs(samples, groups).length, 0);
+  assert.ok(groups.every((group) => group.reason === ""));
+});
+
+test("slowing down alone stays successful when landings are at least 0.15 seconds apart", () => {
   const alternating = countLandings(bothSeries({ frames: 120 }), 0.02, 0.2, 1.8);
   assert.ok(alternating.length >= 4);
   assert.ok(alternating.every((group) => group.reason === ""));

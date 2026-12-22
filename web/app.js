@@ -1,10 +1,10 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=sense-2";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=close-1";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
 import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=sense-1";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
 import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js?v=clock-1";
-import { openCapture, recorderMime } from "./record.js?v=video-1";
+import { cameraVideo, openCapture, recorderMime } from "./record.js?v=camera-1";
 import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=clock-1";
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +17,7 @@ const overlay = $("overlay");
 
 let duration = 30;
 let method = "right";
+let facing = "environment";
 let shoe = 0.001;
 let offset = 0;
 let stream = null;
@@ -57,7 +58,7 @@ function syncMethodCopy() {
   const both = document.querySelector("input[name=method]:checked")?.value === "both";
   $("mode-sub").textContent = both ? "一迴旋跑步跳 · 左右腳落地都計" : "一迴旋跑步跳 · 只計右腳完整起落";
   $("method-note").textContent = both
-    ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。只看兩腳離地與落地，不定位左右手。"
+    ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。兩次落地相距不到 0.15 秒判失敗。只看兩腳離地與落地，不定位左右手。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
     ? "左右腳計次只看兩腳，不定位左右手。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。"
@@ -232,47 +233,27 @@ async function finish(run) {
   await openRun(id, run, true);
 }
 
-async function openCamera() {
-  banner("");
+function selectedFacing() {
+  return document.querySelector("input[name=camera]:checked")?.value === "user" ? "user" : "environment";
+}
+
+function syncCameraButton() {
+  const button = $("switch-camera");
+  button.hidden = recording;
+  button.textContent = facing === "user" ? "改用後鏡頭" : "改用前鏡頭";
+}
+
+async function requestCamera(mode) {
+  const request = (constraints) => navigator.mediaDevices.getUserMedia(constraints);
   try {
-    settings();
+    return await openCapture(request, cameraVideo(mode, true));
   } catch (error) {
-    banner(error.message);
-    return;
+    if (error.name !== "OverconstrainedError" && error.name !== "NotFoundError") throw error;
+    return openCapture(request, cameraVideo(mode, false));
   }
-  if (!navigator.mediaDevices?.getUserMedia) {
-    banner("這個瀏覽器不能開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
-    return;
-  }
-  show("session");
-  $("session-status").textContent = "正在載入模型與鏡頭…";
-  $("cue").textContent = "";
-  $("progress").value = 0;
-  cancelled = false;
-  recording = false;
-  samples = [];
-  recent = [];
-  baseline = null;
-  liveCounts = null;
-  liveGroups = [];
-  unlockVoice();
-  const video = { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } };
-  const opening = openCapture((constraints) => navigator.mediaDevices.getUserMedia(constraints), video);
-  try {
-    await loadPose();
-    resetPoseClock();
-    stream = await opening;
-    await attachPreview(stream);
-  } catch (error) {
-    opening.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => {});
-    fail(error.name === "NotAllowedError"
-      ? "需要允許相機權限，才能在頁面裡錄影。你仍可從相簿選影片。"
-      : error.name === "NotFoundError"
-        ? "找不到可用鏡頭。請確認相機權限，或從相簿選影片。"
-        : "無法開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
-    return;
-  }
-  $("session-status").textContent = bothMode() ? "等候左右腳尖定位…" : "等候右腳尖定位…";
+}
+
+function watchCamera() {
   const loop = () => {
     if (cancelled || !stream) return;
     if (preview.readyState >= 2) {
@@ -297,6 +278,77 @@ async function openCamera() {
     frameId = requestAnimationFrame(loop);
   };
   loop();
+}
+
+async function openCamera() {
+  banner("");
+  try {
+    settings();
+  } catch (error) {
+    banner(error.message);
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    banner("這個瀏覽器不能開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
+    return;
+  }
+  facing = selectedFacing();
+  show("session");
+  $("session-status").textContent = "正在載入模型與鏡頭…";
+  $("cue").textContent = "";
+  $("progress").value = 0;
+  cancelled = false;
+  recording = false;
+  samples = [];
+  recent = [];
+  baseline = null;
+  liveCounts = null;
+  liveGroups = [];
+  syncCameraButton();
+  unlockVoice();
+  const opening = requestCamera(facing);
+  try {
+    await loadPose();
+    resetPoseClock();
+    stream = await opening;
+    await attachPreview(stream);
+  } catch (error) {
+    opening.then((late) => late.getTracks().forEach((track) => track.stop())).catch(() => {});
+    fail(error.name === "NotAllowedError"
+      ? "需要允許相機權限，才能在頁面裡錄影。你仍可從相簿選影片。"
+      : error.name === "NotFoundError"
+        ? "找不到可用鏡頭。請確認相機權限，或從相簿選影片。"
+        : "無法開啟鏡頭。請改用 Safari 或 Chrome，或從相簿選影片。");
+    return;
+  }
+  $("session-status").textContent = bothMode() ? "等候左右腳尖定位…" : "等候右腳尖定位…";
+  watchCamera();
+}
+
+async function switchCamera() {
+  if (recording || cancelled || !stream) return;
+  const next = facing === "user" ? "environment" : "user";
+  $("switch-camera").disabled = true;
+  stopStream();
+  recent = [];
+  baseline = null;
+  $("session-status").textContent = "正在切換鏡頭…";
+  try {
+    stream = await requestCamera(next);
+    facing = next;
+    const choice = document.querySelector(`input[name=camera][value="${next}"]`);
+    if (choice) choice.checked = true;
+    await attachPreview(stream);
+    syncCameraButton();
+    $("session-status").textContent = bothMode() ? "等候左右腳尖定位…" : "等候右腳尖定位…";
+    watchCamera();
+  } catch (error) {
+    fail(error.name === "NotAllowedError"
+      ? "需要允許相機權限，才能在頁面裡錄影。你仍可從相簿選影片。"
+      : "無法切換鏡頭。請改選另一個鏡頭，或從相簿選影片。");
+  } finally {
+    $("switch-camera").disabled = false;
+  }
 }
 
 function createRecorder(source) {
@@ -391,6 +443,7 @@ function startRecord() {
     return;
   }
   recording = true;
+  syncCameraButton();
   jumpStart = null;
   jumpStop = null;
   let closingSpoken = "";
@@ -870,6 +923,7 @@ document.querySelectorAll("input[name=method]").forEach((input) => {
 });
 syncMethodCopy();
 $("open-camera").addEventListener("click", openCamera);
+$("switch-camera").addEventListener("click", switchCamera);
 $("cancel").addEventListener("click", () => {
   cancelled = true;
   if (recorder && recorder.state !== "inactive") recorder.stop();

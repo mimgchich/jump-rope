@@ -32,6 +32,14 @@
       </fieldset>
 
       <fieldset>
+        <legend>鏡頭</legend>
+        <div class="choices two" role="radiogroup" aria-label="鏡頭">
+          <label><input type="radio" name="camera" value="environment" checked> 後鏡頭</label>
+          <label><input type="radio" name="camera" value="user"> 前鏡頭</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
         <legend>計時長度</legend>
         <div class="choices" role="radiogroup" aria-label="計時長度">
           <label><input type="radio" name="duration" value="30" checked> 30 秒</label>
@@ -74,6 +82,7 @@
       <p id="session-status" class="status" aria-live="polite">等候右腳尖定位…</p>
       <p id="session-hint" class="note">右腳尖穩定後會自動開始，不必走回手機按鍵。</p>
       <div class="actions">
+        <button id="switch-camera" type="button">改用前鏡頭</button>
         <button id="cancel" type="button">取消</button>
       </div>
       <progress id="progress" max="100" value="0"></progress>
@@ -131,6 +140,6 @@
   </main>
 
   <p id="banner" class="banner" role="status" hidden></p>
-  <script type="module" src="./app.js?v=clock-1"></script>
+  <script type="module" src="./app.js?v=camera-1"></script>
 </body>
 </html>

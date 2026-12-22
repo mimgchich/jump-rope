@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openCapture, recorderMime } from "./record.js";
+import { cameraVideo, openCapture, recorderMime } from "./record.js";
+
+test("the rear camera is requested unless the front camera is chosen", () => {
+  assert.equal(cameraVideo("environment").facingMode.exact, "environment");
+  assert.equal(cameraVideo("user").facingMode.exact, "user");
+  assert.equal(cameraVideo("sideways").facingMode.exact, "environment");
+});
 
 test("recording takes the camera picture and leaves the microphone off", async () => {
   const video = { facingMode: "environment" };

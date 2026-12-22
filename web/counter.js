@@ -11,6 +11,7 @@ const SLOW_EXTRA = 0.12;
 const TOGETHER = 0.5;
 const SAME_STEP = 0.08;
 const BOTH_FAIL = "雙腳在 0.5 秒內一起落地，且落地後到下一次落地明顯變慢";
+const CLOSE_FAIL = "兩次落地相距不到 0.15 秒，等同雙腳同時落地";
 
 export function footPoint(sample, side) {
   if (!sample) return null;
@@ -330,5 +331,13 @@ export function countLandings(samples, shoe, start, stop) {
     group.reason = BOTH_FAIL;
     for (const other of partners[index]) groups[other].reason = BOTH_FAIL;
   });
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const gap = times[groups[j].end] - times[groups[i].end];
+      if (gap + 1e-9 >= MIN_SPACING) break;
+      groups[i].reason = CLOSE_FAIL;
+      groups[j].reason = CLOSE_FAIL;
+    }
+  }
   return groups;
 }
