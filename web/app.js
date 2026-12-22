@@ -1,6 +1,6 @@
 import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=land-2";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=heel-1";
-import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
+import { isVideoFile, playableDuration, scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-3";
 import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=land-2";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=toe-1";
 import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js?v=clock-1";
@@ -590,8 +590,8 @@ async function analyzeFile(file) {
     banner(error.message);
     return;
   }
-  if (!file || !file.type.startsWith("video/")) {
-    banner("請選擇一段影片。");
+  if (!isVideoFile(file)) {
+    banner("請選擇一段影片。下載回來的檔若在「檔案」裡，請從檔案選取。");
     return;
   }
   show("session");
@@ -603,21 +603,27 @@ async function analyzeFile(file) {
   preview.srcObject = null;
   preview.src = url;
   preview.muted = true;
+  preview.playsInline = true;
+  preview.load();
+  const videoReady = preview.play().catch(() => {});
   try {
+    await videoReady;
+    if (preview.readyState < 1) await waitFor(preview, "loadedmetadata");
+    preview.pause();
     await loadPose();
     resetPoseClock();
-    if (preview.readyState < 1) await waitFor(preview, "loadedmetadata");
     const start = namedWindow ? namedWindow.start : offset;
     const stop = namedWindow ? namedWindow.stop : offset + duration;
-    if (start >= preview.duration) throw new Error("起算時間超出影片，請調整起算秒數。");
-    const scoredStop = Math.min(stop, preview.duration);
+    const length = playableDuration(preview.duration, stop + 1);
+    if (start >= length) throw new Error("起算時間超出影片，請調整起算秒數。");
+    const scoredStop = Math.min(stop, length);
     const from = Math.max(0, start - 0.8);
     const collected = [];
-    const until = Math.min(preview.duration, scoredStop + 1);
+    const until = Math.min(length, scoredStop + 1);
     const step = 1 / 30;
     for (let t = from; t <= until + 0.001; t += step) {
       if (cancelled) break;
-      const target = Math.min(t, preview.duration);
+      const target = Math.min(t, length);
       if (Math.abs(preview.currentTime - target) > 0.001) {
         preview.currentTime = target;
         await waitFor(preview, "seeked");
@@ -883,7 +889,7 @@ function syncDownload() {
   button.hidden = !video;
   note.hidden = !video || !text;
   if (!video || !text) return;
-  note.textContent = `${text}。下載檔名使用這兩個秒數，這台電腦選到該檔會從同一秒開始、同一秒結束。`;
+  note.textContent = `${text}。下載檔名使用這兩個秒數。傳回這支手機後，用「從相簿或檔案選影片」選同一個檔，會從同一秒開始、同一秒結束。`;
 }
 
 async function downloadVideo() {

@@ -16,6 +16,17 @@ export function videoWindowFromName(name) {
   return { method: match[1], start, stop };
 }
 
+export function isVideoFile(file) {
+  if (!file) return false;
+  const type = String(file.type || "").toLowerCase();
+  if (type.startsWith("video/")) return true;
+  return /\.(mp4|m4v|mov|webm)$/i.test(String(file.name || ""));
+}
+
+export function playableDuration(duration, fallback) {
+  return Number.isFinite(duration) && duration > 0 ? duration : fallback;
+}
+
 export function scoringWindowText(run) {
   const start = Number(run?.start);
   const stop = Number(run?.stop);

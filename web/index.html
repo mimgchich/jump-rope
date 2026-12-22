@@ -59,9 +59,9 @@
       <p class="note" id="method-note">把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。</p>
       <p class="note">只錄影片，不錄現場聲音。請把手機音量打開，才能聽到倒數語音。重播沒有聲音，次數仍只看腳。</p>
 
-      <label class="file-button" for="album">從相簿選影片</label>
-      <input id="album" type="file" accept="video/*">
-      <p class="note">從起算秒數開始，最長分析所選時長。若影片裡有倒數，請填「開始」的秒數。下載檔若含計時開始與結束，選檔後會自動用同一段。</p>
+      <label class="file-button" for="album">從相簿或檔案選影片</label>
+      <input id="album" type="file" accept="video/*,.mp4,.m4v,.mov,.webm">
+      <p class="note">從起算秒數開始，最長分析所選時長。若影片裡有倒數，請填「開始」的秒數。下載檔若含計時開始與結束，選檔後會自動用同一段。下載後可再選回同一支影片，不必重跳。</p>
     </section>
 
     <section class="card">
@@ -140,6 +140,6 @@
   </main>
 
   <p id="banner" class="banner" role="status" hidden></p>
-  <script type="module" src="./app.js?v=land-2"></script>
+  <script type="module" src="./app.js?v=land-3"></script>
 </body>
 </html>
