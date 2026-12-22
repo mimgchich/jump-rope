@@ -280,6 +280,31 @@ test("the later foot fails when the two lowest-point intervals overlap", () => {
   assert.ok(right.holdStart < left.holdStart);
 });
 
+test("a foot that already failed stays failed and is not deducted again", () => {
+  const samples = landSeries({
+    frames: 140,
+    right: [0.4, 0.8],
+    left: [0.6],
+    air: 0.12,
+  }).map((sample) => {
+    let toe = sample.toe;
+    let leftToe = sample.left_toe;
+    if (sample.t >= 0.4 && sample.t < 0.72) toe = [0.55, 0.9];
+    if (sample.t >= 0.8 && sample.t < 1.1) toe = [0.55, 0.9];
+    if (sample.t >= 0.6 && sample.t < 0.95) leftToe = [0.42, 0.9];
+    return { ...sample, toe, left_toe: leftToe };
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.3);
+  const firstRight = groups.find((group) => group.foot === "right" && group.holdStart < 0.6);
+  const left = groups.find((group) => group.foot === "left");
+  const secondRight = groups.find((group) => group.foot === "right" && group.holdStart > 0.7);
+  assert.ok(firstRight && left && secondRight);
+  assert.equal(firstRight.adjust, -1);
+  assert.equal(left.reason, TOGETHER_FAIL);
+  assert.equal(left.adjust, null);
+  assert.equal(secondRight.reason, TOGETHER_FAIL);
+});
+
 test("both feet rising and landing together fail as a double jump", () => {
   const samples = landSeries({ frames: 90, right: [0.6], left: [0.6] });
   const groups = countLandings(samples, 0.02, 0.2, 1.1);

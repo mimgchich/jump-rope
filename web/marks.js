@@ -1,4 +1,4 @@
-import { footPoint } from "./counter.js?v=land-2";
+import { footPoint } from "./counter.js?v=land-4";
 
 const HOLD_GAP = 0.2;
 

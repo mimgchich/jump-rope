@@ -5,7 +5,7 @@ const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.15;
 
-export const BOTH_ALGORITHM = "both-land-v4";
+export const BOTH_ALGORITHM = "both-land-v5";
 const TOGETHER_FAIL = "雙腳同時落地";
 const BOTH_JUMP = "雙腳跳";
 
@@ -378,12 +378,18 @@ export function countLandings(samples, shoe, start, stop) {
       if (earlier.holdStart === later.holdStart) {
         earlier.reason = TOGETHER_FAIL;
         later.reason = TOGETHER_FAIL;
+        earlier.adjust = null;
+        later.adjust = null;
         continue;
       }
       later.reason = TOGETHER_FAIL;
-      earlier.reason = "";
+      later.adjust = null;
+      later.adjustAt = null;
+      if (earlier.reason) continue;
       earlier.adjust = -1;
-      earlier.adjustAt = later.holdStart;
+      if (earlier.adjustAt == null || later.holdStart < earlier.adjustAt) {
+        earlier.adjustAt = later.holdStart;
+      }
     }
   }
   return groups;
