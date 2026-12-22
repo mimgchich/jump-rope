@@ -1,7 +1,7 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=toe-1";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=toe-2";
 import { loadPose, readPose, resetPoseClock } from "./pose.js?v=toe-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=toe-1";
+import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=toe-2";
 import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=toe-1";
 import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js?v=clock-1";
 import { cameraVideo, openCapture, recorderMime } from "./record.js?v=camera-1";
@@ -58,7 +58,7 @@ function syncMethodCopy() {
   const both = document.querySelector("input[name=method]:checked")?.value === "both";
   $("mode-sub").textContent = both ? "一迴旋跑步跳 · 左右腳落地都計" : "一迴旋跑步跳 · 只計右腳完整起落";
   $("method-note").textContent = both
-    ? "左右腳尖都穩定後會自動開始錄影。最低點停超過 0.05 秒才算落地。兩腳最低點區間重疊判雙腳同時落地，兩腳一起上下判雙腳跳。"
+    ? "左右腳尖都穩定後會自動開始錄影。腳尖先向上再落到最低點就算一次落地。兩腳最低點區間重疊判雙腳同時落地，兩腳一起上下判雙腳跳。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
     ? "只定位左右腳尖。最低點區間內成功顯示 o，失敗顯示✖。雙腳同時落地時，先落地的腳顯示 -1 並扣回 1 次。"

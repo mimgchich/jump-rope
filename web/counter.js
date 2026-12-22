@@ -6,7 +6,6 @@ const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.15;
 
 export const BOTH_ALGORITHM = "both-land-v2";
-const HOLD = 0.05;
 const TOGETHER_FAIL = "雙腳同時落地";
 const BOTH_JUMP = "雙腳跳";
 
@@ -216,9 +215,8 @@ export function count(samples, baseline, shoe, start, stop) {
   return groups;
 }
 
-function toeHolds(samples, side, shoe, start, stop) {
+function toeHolds(samples, side, start, stop) {
   const times = samples.map((sample) => sample.t);
-  const deadband = Math.min(shoe, 0.004);
   const holds = [];
   for (const segment of clearerSegments(samples, side)) {
     const ids = segment.ids;
@@ -227,10 +225,21 @@ function toeHolds(samples, side, shoe, start, stop) {
     let lifted = false;
     let takeoff = 0;
     let bottom = -1;
+    const remember = (landed, began, holdStart, holdEnd, groundY) => {
+      if (!(holdEnd > holdStart) || holdStart < start || holdStart >= stop) return;
+      holds.push({
+        takeoff: began,
+        end: landed,
+        holdStart,
+        holdEnd,
+        airStart: times[began],
+        ground: groundY,
+      });
+    };
     for (let i = 1; i < y.length; i++) {
       if (!lifted) {
-        if (bottom < 0 && y[i] > ground) ground = y[i];
-        if (ground - y[i] >= shoe) {
+        if (y[i] > ground) ground = y[i];
+        if (y[i] < ground) {
           lifted = true;
           takeoff = i;
           bottom = -1;
@@ -241,43 +250,21 @@ function toeHolds(samples, side, shoe, start, stop) {
         if (y[i] >= y[i - 1]) bottom = i;
         continue;
       }
-      if (y[i] > y[bottom] + deadband) {
+      if (y[i] > y[bottom]) {
         bottom = i;
         continue;
       }
-      if (y[i] >= y[bottom] - deadband) continue;
+      if (y[i] === y[bottom]) continue;
       const holdStart = times[ids[bottom]];
       const holdEnd = times[ids[i]];
-      const began = ids[takeoff];
-      const landed = ids[bottom];
+      remember(ids[bottom], ids[takeoff], holdStart, holdEnd, y[bottom]);
       bottom = -1;
       lifted = false;
       ground = y[i];
-      if (holdEnd - holdStart > HOLD + 1e-4 && holdStart >= start && holdStart < stop) {
-        holds.push({
-          takeoff: began,
-          end: landed,
-          holdStart,
-          holdEnd,
-          airStart: times[began],
-          ground: y[ids.indexOf(landed)] ?? y[i],
-        });
-      }
     }
     if (lifted && bottom >= 0) {
       const last = y.length - 1;
-      const holdStart = times[ids[bottom]];
-      const holdEnd = times[ids[last]];
-      if (holdEnd - holdStart > HOLD + 1e-4 && holdStart >= start && holdStart < stop) {
-        holds.push({
-          takeoff: ids[takeoff],
-          end: ids[bottom],
-          holdStart,
-          holdEnd,
-          airStart: times[ids[takeoff]],
-          ground: y[bottom],
-        });
-      }
+      remember(ids[bottom], ids[takeoff], times[ids[bottom]], times[ids[last]], y[bottom]);
     }
   }
   return holds;
@@ -299,8 +286,8 @@ export function countLandings(samples, shoe, start, stop) {
     throw new Error("時間或最小起伏設定無效");
   }
   const found = [
-    ...toeHolds(samples, "left", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
-    ...toeHolds(samples, "right", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
+    ...toeHolds(samples, "left", start, stop).map((item) => ({ ...item, foot: "left" })),
+    ...toeHolds(samples, "right", start, stop).map((item) => ({ ...item, foot: "right" })),
   ].sort((a, b) => a.holdStart - b.holdStart || a.foot.localeCompare(b.foot));
   const groups = found.map((item, index) => ({
     begin: index ? found[index - 1].end : item.takeoff,
