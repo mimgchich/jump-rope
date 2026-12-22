@@ -5,42 +5,23 @@ const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.15;
 
-export const BOTH_ALGORITHM = "both-land-v1";
-const SLOW_RATIO = 1.75;
-const SLOW_EXTRA = 0.12;
-const TOGETHER = 0.5;
-const SAME_STEP = 0.08;
-const BOTH_FAIL = "雙腳在 0.5 秒內一起落地，且落地後到下一次落地明顯變慢";
-const CLOSE_FAIL = "兩次落地相距不到 0.15 秒，等同雙腳同時落地";
+export const BOTH_ALGORITHM = "both-land-v2";
+const HOLD = 0.05;
+const TOGETHER_FAIL = "雙腳同時落地";
+const BOTH_JUMP = "雙腳跳";
 
 export function footPoint(sample, side) {
   if (!sample) return null;
-  if (side === "left") return sample.left_foot || sample.left_toe || sample.left_ankle || null;
-  return sample.right_foot || sample.toe || sample.right_ankle || null;
+  if (side === "left") return sample.left_toe || null;
+  return sample.toe || null;
 }
 
-function trackPoint(sample, side, track) {
-  if (!sample) return null;
-  if (side === "left") return track === "ankle" ? sample.left_ankle : sample.left_toe;
-  return track === "ankle" ? sample.right_ankle : sample.toe;
+function trackPoint(sample, side) {
+  return footPoint(sample, side);
 }
 
-export function judgedPoint(sample, side, track) {
-  return trackPoint(sample, side, track) || footPoint(sample, side);
-}
-
-function trackRange(samples, indexes, side, track) {
-  let low = Infinity;
-  let high = -Infinity;
-  let count = 0;
-  for (const index of indexes) {
-    const point = trackPoint(samples[index], side, track);
-    if (!point) continue;
-    count += 1;
-    low = Math.min(low, point[1]);
-    high = Math.max(high, point[1]);
-  }
-  return count >= 2 ? high - low : -1;
+export function judgedPoint(sample, side) {
+  return footPoint(sample, side);
 }
 
 function gapSegments(samples, indexes) {
@@ -61,17 +42,9 @@ function gapSegments(samples, indexes) {
 function clearerSegments(samples, side) {
   const known = [];
   samples.forEach((sample, index) => {
-    if (trackPoint(sample, side, "toe") || trackPoint(sample, side, "ankle")) known.push(index);
+    if (trackPoint(sample, side)) known.push(index);
   });
-  const segments = [];
-  for (const ids of gapSegments(samples, known)) {
-    const toeRange = trackRange(samples, ids, side, "toe");
-    const ankleRange = trackRange(samples, ids, side, "ankle");
-    const track = ankleRange > toeRange ? "ankle" : "toe";
-    const present = ids.filter((index) => trackPoint(samples[index], side, track));
-    for (const part of gapSegments(samples, present)) segments.push({ ids: part, track });
-  }
-  return segments;
+  return gapSegments(samples, known).map((ids) => ({ ids, track: "toe" }));
 }
 
 export function calibration(samples) {
@@ -85,12 +58,6 @@ export function calibration(samples) {
 
 export function calibrationBoth(samples) {
   if (samples.length < 5 || samples.some((sample) => !footPoint(sample, "left") || !footPoint(sample, "right"))) {
-    return null;
-  }
-  if (samples.some((sample) => (
-    (sample.weak_toe && !sample.right_ankle && !sample.right_foot)
-    || (sample.left_weak && !sample.left_ankle && !sample.left_foot)
-  ))) {
     return null;
   }
   const right = samples.map((sample) => footPoint(sample, "right")[1]);
@@ -194,16 +161,6 @@ function* arcs(times, y, threshold) {
   }
 }
 
-function kneeConfirms(samples, apexTime, threshold) {
-  const visible = samples.filter((sample) => sample.knee_y != null);
-  if (visible.length < 3) return false;
-  const y = visible.map((sample) => sample.knee_y);
-  let top = 0;
-  for (let i = 1; i < y.length; i++) if (y[i] < y[top]) top = i;
-  if (Math.abs(visible[top].t - apexTime) > 0.08) return false;
-  return Math.min(Math.max(...y.slice(0, top + 1)), Math.max(...y.slice(top))) - y[top] >= threshold * 0.5;
-}
-
 export function wristCycles(window, hand) {
   const points = window.map((sample) => sample[hand]);
   if (points.some((point) => point == null) || points.length < 7) return null;
@@ -234,18 +191,14 @@ export function count(samples, baseline, shoe, start, stop) {
     const ids = segment.ids;
     let previous = Math.max(ids[0], searchsorted(times, start));
     const segmentTimes = ids.map((index) => times[index]);
-    const segmentY = smooth(ids.map((index) => trackPoint(samples[index], "right", segment.track)[1]));
+    const segmentY = smooth(ids.map((index) => trackPoint(samples[index], "right")[1]));
     for (const [a, p, b, ground, lift] of arcs(segmentTimes, segmentY, shoe)) {
       const takeoff = ids[a];
       const end = ids[b];
       if (times[takeoff] < start || times[end] >= stop) continue;
       const begin = Math.max(previous, searchsorted(times, times[takeoff] - 0.6));
       const window = samples.slice(begin, end + 1);
-      let reason = lift < shoe ? "起伏高度偏小" : "";
-      const arc = samples.slice(ids[a - 1], end + 1);
-      const weak = segment.track === "toe" && arc.some((sample) => sample.weak_toe);
-      const assisted = weak && kneeConfirms(arc, times[ids[p]], shoe);
-      if (weak && !assisted) reason = "腳尖不清，右膝未能確認";
+      const reason = lift < shoe ? "起伏高度偏小" : "";
       groups.push({
         begin,
         takeoff,
@@ -254,8 +207,8 @@ export function count(samples, baseline, shoe, start, stop) {
         right_cycles: wristCycles(window, "right"),
         reason,
         ground,
-        assisted,
-        track: segment.track,
+        assisted: false,
+        track: "toe",
       });
       previous = end;
     }
@@ -263,21 +216,79 @@ export function count(samples, baseline, shoe, start, stop) {
   return groups;
 }
 
-function footLandings(samples, side, shoe, start, stop) {
+function toeHolds(samples, side, shoe, start, stop) {
   const times = samples.map((sample) => sample.t);
-  const landings = [];
+  const deadband = Math.min(shoe, 0.004);
+  const holds = [];
   for (const segment of clearerSegments(samples, side)) {
     const ids = segment.ids;
-    const segmentTimes = ids.map((index) => times[index]);
-    const segmentY = smooth(ids.map((index) => trackPoint(samples[index], side, segment.track)[1]));
-    for (const [a, , b, ground, lift] of arcs(segmentTimes, segmentY, shoe)) {
-      const takeoff = ids[a];
-      const end = ids[b];
-      if (times[end] < start || times[end] >= stop || lift < shoe) continue;
-      landings.push({ takeoff, end, ground, lift, track: segment.track });
+    const y = ids.map((index) => trackPoint(samples[index], side)[1]);
+    let ground = y[0];
+    let lifted = false;
+    let takeoff = 0;
+    let bottom = -1;
+    for (let i = 1; i < y.length; i++) {
+      if (!lifted) {
+        if (bottom < 0 && y[i] > ground) ground = y[i];
+        if (ground - y[i] >= shoe) {
+          lifted = true;
+          takeoff = i;
+          bottom = -1;
+        }
+        continue;
+      }
+      if (bottom < 0) {
+        if (y[i] >= y[i - 1]) bottom = i;
+        continue;
+      }
+      if (y[i] > y[bottom] + deadband) {
+        bottom = i;
+        continue;
+      }
+      if (y[i] >= y[bottom] - deadband) continue;
+      const holdStart = times[ids[bottom]];
+      const holdEnd = times[ids[i]];
+      const began = ids[takeoff];
+      const landed = ids[bottom];
+      bottom = -1;
+      lifted = false;
+      ground = y[i];
+      if (holdEnd - holdStart > HOLD + 1e-4 && holdStart >= start && holdStart < stop) {
+        holds.push({
+          takeoff: began,
+          end: landed,
+          holdStart,
+          holdEnd,
+          airStart: times[began],
+          ground: y[ids.indexOf(landed)] ?? y[i],
+        });
+      }
+    }
+    if (lifted && bottom >= 0) {
+      const last = y.length - 1;
+      const holdStart = times[ids[bottom]];
+      const holdEnd = times[ids[last]];
+      if (holdEnd - holdStart > HOLD + 1e-4 && holdStart >= start && holdStart < stop) {
+        holds.push({
+          takeoff: ids[takeoff],
+          end: ids[bottom],
+          holdStart,
+          holdEnd,
+          airStart: times[ids[takeoff]],
+          ground: y[bottom],
+        });
+      }
     }
   }
-  return landings;
+  return holds;
+}
+
+function overlaps(a, b) {
+  return a.holdStart < b.holdEnd && b.holdStart < a.holdEnd;
+}
+
+function airborneTogether(a, b) {
+  return a.airStart < b.holdStart && b.airStart < a.holdStart;
 }
 
 export function countLandings(samples, shoe, start, stop) {
@@ -288,9 +299,9 @@ export function countLandings(samples, shoe, start, stop) {
     throw new Error("時間或最小起伏設定無效");
   }
   const found = [
-    ...footLandings(samples, "left", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
-    ...footLandings(samples, "right", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
-  ].sort((a, b) => times[a.end] - times[b.end] || a.foot.localeCompare(b.foot));
+    ...toeHolds(samples, "left", shoe, start, stop).map((item) => ({ ...item, foot: "left" })),
+    ...toeHolds(samples, "right", shoe, start, stop).map((item) => ({ ...item, foot: "right" })),
+  ].sort((a, b) => a.holdStart - b.holdStart || a.foot.localeCompare(b.foot));
   const groups = found.map((item, index) => ({
     begin: index ? found[index - 1].end : item.takeoff,
     takeoff: item.takeoff,
@@ -301,42 +312,38 @@ export function countLandings(samples, shoe, start, stop) {
     reason: "",
     ground: item.ground,
     assisted: false,
-    track: item.track,
+    track: "toe",
+    holdStart: item.holdStart,
+    holdEnd: item.holdEnd,
+    airStart: item.airStart,
+    adjust: null,
+    adjustAt: null,
   }));
-  const partners = groups.map(() => []);
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) {
-      const gap = times[groups[j].end] - times[groups[i].end];
-      if (gap > TOGETHER) break;
-      if (groups[i].foot !== groups[j].foot) {
-        partners[i].push(j);
-        partners[j].push(i);
-      }
+      if (groups[i].foot === groups[j].foot) continue;
+      if (!overlaps(groups[i], groups[j]) || !airborneTogether(groups[i], groups[j])) continue;
+      groups[i].reason = BOTH_JUMP;
+      groups[j].reason = BOTH_JUMP;
+      groups[i].adjust = null;
+      groups[j].adjust = null;
     }
   }
-  const steps = groups.map((_, index) => {
-    const time = times[groups[index].end];
-    for (let next = index + 1; next < groups.length; next++) {
-      const gap = times[groups[next].end] - time;
-      if (gap > SAME_STEP) return gap;
-    }
-    return null;
-  });
-  const rhythm = steps.filter((gap) => gap != null);
-  const typical = rhythm.length >= 3 ? median(rhythm) : null;
-  groups.forEach((group, index) => {
-    const gap = steps[index];
-    const slow = typical != null && gap > typical * SLOW_RATIO && gap >= typical + SLOW_EXTRA;
-    if (!partners[index].length || !slow) return;
-    group.reason = BOTH_FAIL;
-    for (const other of partners[index]) groups[other].reason = BOTH_FAIL;
-  });
   for (let i = 0; i < groups.length; i++) {
     for (let j = i + 1; j < groups.length; j++) {
-      const gap = times[groups[j].end] - times[groups[i].end];
-      if (gap + 1e-9 >= MIN_SPACING) break;
-      groups[i].reason = CLOSE_FAIL;
-      groups[j].reason = CLOSE_FAIL;
+      if (groups[i].foot === groups[j].foot || !overlaps(groups[i], groups[j])) continue;
+      if (groups[i].reason === BOTH_JUMP || groups[j].reason === BOTH_JUMP) continue;
+      const earlier = groups[i].holdStart <= groups[j].holdStart ? groups[i] : groups[j];
+      const later = earlier === groups[i] ? groups[j] : groups[i];
+      if (earlier.holdStart === later.holdStart) {
+        earlier.reason = TOGETHER_FAIL;
+        later.reason = TOGETHER_FAIL;
+        continue;
+      }
+      later.reason = TOGETHER_FAIL;
+      earlier.reason = "";
+      earlier.adjust = -1;
+      earlier.adjustAt = later.holdStart;
     }
   }
   return groups;

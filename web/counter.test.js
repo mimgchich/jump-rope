@@ -82,19 +82,15 @@ test("a gap longer than 0.105 seconds does not invent a landing", () => {
   assert.ok(groups.every((group) => samples[group.end].t < 0.7 || samples[group.takeoff].t > 0.9));
 });
 
-test("weak toe needs right-knee confirmation", () => {
+test("a visible right toe is counted without the knee", () => {
   const samples = series().map((sample) => ({
     ...sample,
     weak_toe: true,
-    knee_y: sample.toe[1],
+    knee_y: null,
   }));
-  const confirmed = evaluate(samples);
-  assert.equal(confirmed.length, 3);
-  assert.ok(confirmed.every((group) => group.reason === "" && group.assisted));
-
-  const rejected = evaluate(samples.map((sample) => ({ ...sample, knee_y: null })));
-  assert.equal(rejected.length, 3);
-  assert.ok(rejected.every((group) => group.reason === "腳尖不清，右膝未能確認" && !group.assisted));
+  const groups = evaluate(samples);
+  assert.equal(groups.length, 3);
+  assert.ok(groups.every((group) => group.reason === "" && !group.assisted));
 });
 
 test("standing calibration needs a stable visible toe", () => {
@@ -127,117 +123,102 @@ function bothSeries({ leftEvery = 36, rightEvery = 36, leftShift = 18, frames = 
   });
 }
 
-test("both-foot counting records each landing and is not the right-foot count doubled", () => {
-  const samples = bothSeries({ leftEvery: 48, rightEvery: 36 });
-  const groups = countLandings(samples, 0.02, 0.2, 2.6);
-  const left = groups.filter((group) => group.foot === "left").length;
-  const right = groups.filter((group) => group.foot === "right").length;
-  const rightOnly = count(samples, 0.9, 0.02, 0.2, 2.6).length;
-  assert.ok(left >= 2);
-  assert.ok(right >= 2);
-  assert.notEqual(left, right);
-  assert.equal(groups.length, left + right);
-  assert.notEqual(groups.length, rightOnly * 2);
-  assert.ok(groups.every((group, index) => index === 0 || samples[group.end].t >= samples[groups[index - 1].end].t));
-});
+const TOGETHER_FAIL = "雙腳同時落地";
+const BOTH_JUMP = "雙腳跳";
 
-const BOTH_FAIL = "雙腳在 0.5 秒內一起落地，且落地後到下一次落地明顯變慢";
-
-function oppositeGap(samples, groups, index) {
-  const time = samples[groups[index].end].t;
-  const foot = groups[index].foot;
-  let nearest = Infinity;
-  groups.forEach((group) => {
-    if (group.foot === foot) return;
-    nearest = Math.min(nearest, Math.abs(samples[group.end].t - time));
-  });
-  return nearest;
-}
-
-test("a slow landing fails only when the other foot also lands within 0.5 seconds", () => {
-  const samples = bothSeries({ frames: 220, slowAt: 90 });
-  const groups = countLandings(samples, 0.02, 0.2, 3.2);
-  assert.ok(groups.length >= 6);
-  const failed = groups.filter((group) => group.reason === BOTH_FAIL);
-  assert.equal(failed.length, 2);
-  assert.equal(new Set(failed.map((group) => group.foot)).size, 2);
-  const landed = failed.map((group) => samples[group.end].t).sort((a, b) => a - b);
-  assert.ok(landed[1] - landed[0] <= 0.5);
-  const slow = failed.find((group) => {
-    const index = groups.indexOf(group);
-    if (index >= groups.length - 1) return false;
-    return samples[groups[index + 1].end].t - samples[group.end].t > 0.5;
-  });
-  assert.ok(slow);
-  assert.ok(groups.every((group) => group.reason === "" || group.reason === BOTH_FAIL));
-  assert.equal(groups.filter((group) => !group.reason).length, groups.length - 2);
-});
-
-test("a slow landing stays successful when the other foot is more than 0.5 seconds away", () => {
-  const samples = bothSeries({ leftEvery: 72, rightEvery: 72, leftShift: 36, frames: 360, slowAt: 150 });
-  const groups = countLandings(samples, 0.02, 0.2, 5.5);
-  assert.ok(groups.length >= 6);
-  const gaps = groups.slice(0, -1).map((group, index) => samples[groups[index + 1].end].t - samples[group.end].t);
-  const typical = [...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
-  const slowIndex = gaps.findIndex((gap) => gap > typical * 1.75 && gap >= typical + 0.12);
-  assert.ok(slowIndex >= 0, `gaps ${gaps.join(",")}`);
-  assert.ok(oppositeGap(samples, groups, slowIndex) > 0.5);
-  assert.equal(groups[slowIndex].reason, "");
-  assert.ok(groups.every((group) => group.reason === ""));
-});
-
-test("fast alternating landings keep both feet instead of dropping about half", () => {
-  const samples = bothSeries({ leftEvery: 20, rightEvery: 20, leftShift: 10, frames: 150 });
-  const groups = countLandings(samples, 0.015, 0.15, 2.2);
-  const left = groups.filter((group) => group.foot === "left").length;
-  const right = groups.filter((group) => group.foot === "right").length;
-  assert.ok(left >= 6, `left ${left}`);
-  assert.ok(right >= 6, `right ${right}`);
-  assert.ok(Math.abs(left - right) <= 2);
-  assert.equal(groups.filter((group) => group.reason).length, 0);
-});
-
-const CLOSE_FAIL = "兩次落地相距不到 0.15 秒，等同雙腳同時落地";
-
-function closePairs(samples, groups) {
-  const pairs = [];
-  for (let i = 0; i < groups.length; i++) {
-    for (let j = i + 1; j < groups.length; j++) {
-      const gap = samples[groups[j].end].t - samples[groups[i].end].t;
-      if (gap >= 0.15 - 1e-6) break;
-      pairs.push([groups[i], groups[j], gap]);
-    }
+function toeY(t, lands, air = 0.18, height = 0.08) {
+  let y = 0.9;
+  for (const land of lands) {
+    const takeoff = land - air;
+    if (t < takeoff || t >= land) continue;
+    const u = (t - takeoff) / air;
+    y = Math.min(y, 0.9 - height * Math.sin(u * Math.PI));
   }
-  return pairs;
+  return y;
 }
 
-test("landings less than 0.15 seconds apart fail as both feet landing together", () => {
-  const samples = bothSeries({ leftShift: 0, frames: 120 });
-  const groups = countLandings(samples, 0.02, 0.2, 1.8);
-  const pairs = closePairs(samples, groups);
-  assert.ok(pairs.length >= 2, `close pairs ${pairs.length}`);
-  assert.ok(pairs.every(([, , gap]) => gap < 0.15));
-  assert.ok(pairs.every(([left, right]) => left.foot !== right.foot));
-  for (const [left, right] of pairs) {
-    assert.equal(left.reason, CLOSE_FAIL);
-    assert.equal(right.reason, CLOSE_FAIL);
+function landSeries({ frames = 150, right = [], left = [], air = 0.18 } = {}) {
+  return Array.from({ length: frames }, (_, frame) => {
+    const t = frame / 60;
+    return {
+      frame,
+      t,
+      toe: [0.55, toeY(t, right, air)],
+      left_toe: [0.42, toeY(t, left, air)],
+      weak_toe: false,
+      left_weak: false,
+    };
+  });
+}
+
+test("alternating lowest-point intervals count each foot and do not overlap", () => {
+  const samples = landSeries({
+    frames: 140,
+    right: [0.4, 0.72, 1.04, 1.36, 1.68],
+    left: [0.56, 0.88, 1.2, 1.52, 1.84],
+    air: 0.22,
+  }).map((sample) => {
+    const toe = sample.t >= 1.78 ? [0.55, 0.82] : sample.toe;
+    const leftToe = sample.t >= 1.96 ? [0.42, 0.82] : sample.left_toe;
+    return { ...sample, toe, left_toe: leftToe };
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 2.05);
+  const left = groups.filter((group) => group.foot === "left");
+  const right = groups.filter((group) => group.foot === "right");
+  assert.equal(left.length, 5);
+  assert.equal(right.length, 5);
+  assert.ok(groups.every((group) => group.reason === ""));
+  assert.ok(groups.every((group) => group.holdEnd - group.holdStart > 0.05));
+  for (const one of left) {
+    assert.ok(right.every((other) => one.holdEnd <= other.holdStart || other.holdEnd <= one.holdStart));
   }
 });
 
-test("landings exactly 0.15 seconds apart stay successful", () => {
-  const samples = bothSeries({ leftEvery: 18, rightEvery: 18, leftShift: 9, frames: 150 });
-  const groups = countLandings(samples, 0.02, 0.2, 2.2);
-  assert.ok(groups.length >= 4);
-  const gaps = groups.slice(0, -1).map((group, index) => samples[groups[index + 1].end].t - samples[group.end].t);
-  assert.ok(gaps.some((gap) => Math.abs(gap - 0.15) < 1e-9), `gaps ${gaps.join(",")}`);
-  assert.equal(closePairs(samples, groups).length, 0);
-  assert.ok(groups.every((group) => group.reason === ""));
+test("a lowest point that lasts only 0.05 seconds is not a landing", () => {
+  const samples = landSeries({ frames: 80, right: [0.5], left: [], air: 0.18 }).map((sample) => {
+    if (sample.t >= 0.55 && sample.t < 0.72) return { ...sample, toe: [0.55, 0.82] };
+    return sample;
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.2);
+  assert.equal(groups.filter((group) => group.foot === "right").length, 0);
 });
 
-test("slowing down alone stays successful when landings are at least 0.15 seconds apart", () => {
-  const alternating = countLandings(bothSeries({ frames: 120 }), 0.02, 0.2, 1.8);
-  assert.ok(alternating.length >= 4);
-  assert.ok(alternating.every((group) => group.reason === ""));
+test("a lowest point held longer than 0.05 seconds is a landing", () => {
+  const samples = landSeries({ frames: 80, right: [0.5], left: [] });
+  const groups = countLandings(samples, 0.02, 0.2, 1.1);
+  const right = groups.filter((group) => group.foot === "right");
+  assert.equal(right.length, 1);
+  assert.equal(right[0].reason, "");
+  assert.ok(right[0].holdEnd - right[0].holdStart > 0.05);
+});
+
+test("the later foot fails when the two lowest-point intervals overlap", () => {
+  const samples = landSeries({
+    frames: 120,
+    right: [0.5],
+    left: [0.7],
+  }).map((sample) => {
+    if (sample.t >= 0.5 && sample.t < 0.95) return { ...sample, toe: [0.55, 0.9] };
+    if (sample.t >= 0.7 && sample.t < 1.05) return { ...sample, left_toe: [0.42, 0.9] };
+    return sample;
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.2);
+  const right = groups.find((group) => group.foot === "right");
+  const left = groups.find((group) => group.foot === "left");
+  assert.ok(right && left);
+  assert.equal(left.reason, TOGETHER_FAIL);
+  assert.equal(right.reason, "");
+  assert.equal(right.adjust, -1);
+  assert.ok(right.adjustAt >= left.holdStart - 1e-6);
+  assert.ok(right.holdStart < left.holdStart);
+});
+
+test("both feet rising and landing together fail as a double jump", () => {
+  const samples = landSeries({ frames: 90, right: [0.6], left: [0.6] });
+  const groups = countLandings(samples, 0.02, 0.2, 1.1);
+  assert.equal(groups.length, 2);
+  assert.ok(groups.every((group) => group.reason === BOTH_JUMP));
+  assert.ok(groups.every((group) => group.adjust == null));
 });
 
 test("crests closer than 0.15 seconds merge into one landing", () => {
@@ -261,25 +242,23 @@ test("crests closer than 0.15 seconds merge into one landing", () => {
   assert.equal(count(make(10), 0.9, 0.02, 0, 1.4).length, 2);
 });
 
-test("the clearer lift is used when the ankle rises more than the toe", () => {
+test("an ankle point is ignored when the toe stays flat", () => {
   const samples = series().map((sample) => ({
     ...sample,
     toe: [0.4, 0.9],
     right_ankle: sample.toe,
   }));
-  const groups = evaluate(samples);
-  assert.equal(groups.length, 3);
-  assert.ok(groups.every((group) => group.track === "ankle" && group.reason === ""));
+  assert.equal(evaluate(samples).length, 0);
 });
 
-test("a foot is still counted from the ankle when the toe is missing", () => {
-  const samples = bothSeries({ frames: 120 }).map((sample) => ({
+test("a missing toe is not replaced by the ankle", () => {
+  const samples = landSeries({ frames: 120, right: [0.4, 1.0], left: [0.7, 1.3] }).map((sample) => ({
     ...sample,
     left_toe: null,
-    left_ankle: sample.left_toe,
+    left_ankle: [0.42, 0.9],
   }));
-  const groups = countLandings(samples, 0.02, 0.2, 1.8);
-  assert.ok(groups.some((group) => group.foot === "left"));
+  const groups = countLandings(samples, 0.02, 0.2, 1.6);
+  assert.equal(groups.filter((group) => group.foot === "left").length, 0);
   assert.ok(groups.some((group) => group.foot === "right"));
 });
 

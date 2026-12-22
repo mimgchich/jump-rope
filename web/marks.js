@@ -1,4 +1,4 @@
-import { footPoint, judgedPoint } from "./counter.js";
+import { footPoint } from "./counter.js?v=toe-1";
 
 const HOLD_GAP = 0.2;
 
@@ -58,12 +58,27 @@ export function footVerdicts(run, reviews, time) {
   if (!run?.groups?.length || !Number.isFinite(time)) return verdicts;
   for (let index = 0; index < run.groups.length; index += 1) {
     const group = run.groups[index];
+    const foot = group.foot === "left" ? "left" : "right";
+    const reviewed = reviews?.[index];
+    if (run.method === "both" && Number.isFinite(group.holdStart) && Number.isFinite(group.holdEnd)) {
+      if (time < group.holdStart || time >= group.holdEnd) continue;
+      const point = footPoint(run.samples[group.end], foot);
+      const live = poseAt(run.samples, time)?.[foot] || point;
+      if (!live) continue;
+      if (reviewed === false || (reviewed == null && group.reason)) {
+        verdicts[foot] = { ok: false, point: live, mark: "x" };
+      } else if (reviewed == null && group.adjust === -1 && time >= group.adjustAt) {
+        verdicts[foot] = { ok: false, point: live, mark: "-1" };
+      } else {
+        verdicts[foot] = { ok: true, point: live, mark: "o" };
+      }
+      continue;
+    }
     const at = run.samples?.[group.end]?.t;
     if (!Number.isFinite(at) || time < at || time >= at + LANDING_FLASH) continue;
-    const foot = group.foot === "left" ? "left" : "right";
-    const point = judgedPoint(run.samples[group.end], foot, group.track) || footPoint(run.samples[group.end], foot);
+    const point = footPoint(run.samples[group.end], foot);
     if (!point) continue;
-    verdicts[foot] = { ok: reviews?.[index] ?? !group.reason, point };
+    verdicts[foot] = { ok: reviewed ?? !group.reason, point };
   }
   return verdicts;
 }
@@ -88,6 +103,24 @@ function drawCheck(ctx, x, y, scale, color) {
     ctx.lineTo(x - 3 * scale, y + 10 * scale);
     ctx.lineTo(x + 14 * scale, y - 12 * scale);
   }, color, scale);
+}
+
+function drawRing(ctx, x, y, scale, color) {
+  strokeMark(ctx, () => {
+    ctx.beginPath();
+    ctx.arc(x, y, 11 * scale, 0, Math.PI * 2);
+  }, color, scale);
+}
+
+function drawMinus(ctx, x, y, scale) {
+  ctx.font = `700 ${Math.round(18 * scale)}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 4 * scale;
+  ctx.strokeStyle = "#102b37";
+  ctx.fillStyle = "#ff4b4b";
+  ctx.strokeText("-1", x, y - 16 * scale);
+  ctx.fillText("-1", x, y - 16 * scale);
 }
 
 function drawCross(ctx, x, y, scale) {
@@ -135,7 +168,9 @@ export function paintFootMarks(ctx, width, height, points, counts, verdicts = {}
     if (!verdict?.point) continue;
     const x = verdict.point[0] * width;
     const y = verdict.point[1] * height;
-    if (verdict.ok) drawCheck(ctx, x, y, scale, color);
+    if (verdict.mark === "o") drawRing(ctx, x, y, scale, color);
+    else if (verdict.mark === "-1") drawMinus(ctx, x, y, scale);
+    else if (verdict.ok) drawCheck(ctx, x, y, scale, color);
     else drawCross(ctx, x, y, scale);
   }
   ctx.restore();
@@ -174,12 +209,20 @@ export function successCounts(run, reviews, time) {
   for (let index = 0; index < run.groups.length; index += 1) {
     const group = run.groups[index];
     const at = run.samples?.[group.end]?.t;
-    if (!Number.isFinite(at) || at > time) continue;
-    const ok = reviews?.[index] ?? !group.reason;
-    if (!ok) continue;
+    const reviewed = reviews?.[index];
+    const landedAt = Number.isFinite(group.holdStart) ? group.holdStart : at;
+    if (!Number.isFinite(landedAt) || landedAt > time) continue;
+    let delta = 0;
+    if (reviewed === true) delta = 1;
+    else if (reviewed === false || group.reason) delta = 0;
+    else {
+      delta = 1;
+      if (group.adjust === -1 && Number.isFinite(group.adjustAt) && time >= group.adjustAt) delta = 0;
+    }
+    if (!delta) continue;
     if (group.foot === "left") {
-      if (counts.left != null) counts.left += 1;
-    } else counts.right += 1;
+      if (counts.left != null) counts.left += delta;
+    } else counts.right += delta;
   }
   return counts;
 }

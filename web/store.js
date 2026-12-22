@@ -24,7 +24,7 @@ function requestOf(request) {
 function counted(run, reviews) {
   return run.groups.reduce((total, group, index) => {
     const latest = reviews.filter((item) => item.idx === index).at(-1);
-    const ok = latest ? latest.ok : !group.reason;
+    const ok = latest ? latest.ok : !group.reason && group.adjust !== -1;
     return total + (ok ? 1 : 0);
   }, 0);
 }

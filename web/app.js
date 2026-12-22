@@ -1,8 +1,8 @@
-import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=close-1";
-import { loadPose, readPose, resetPoseClock } from "./pose.js?v=feet-1";
+import { BOTH_ALGORITHM, calibration, calibrationBoth, count, countLandings, footPoint } from "./counter.js?v=toe-1";
+import { loadPose, readPose, resetPoseClock } from "./pose.js?v=toe-1";
 import { scoringWindowText, videoDownloadName, videoWindowFromName } from "./download.js?v=download-2";
-import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=sense-1";
-import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=delete-1";
+import { footVerdicts, paintFootMarks, poseAt, successCounts } from "./marks.js?v=toe-1";
+import { deleteRun, listRuns, loadRun, saveReview, saveRun } from "./store.js?v=toe-1";
 import { OPENING, announcement, closingCue, openingHold, scoredWindow } from "./cue.js?v=clock-1";
 import { cameraVideo, openCapture, recorderMime } from "./record.js?v=camera-1";
 import { say, setAfterSpeech, setVoiceEnabled, speakAndWait, unlockVoice } from "./voice.js?v=clock-1";
@@ -58,11 +58,11 @@ function syncMethodCopy() {
   const both = document.querySelector("input[name=method]:checked")?.value === "both";
   $("mode-sub").textContent = both ? "一迴旋跑步跳 · 左右腳落地都計" : "一迴旋跑步跳 · 只計右腳完整起落";
   $("method-note").textContent = both
-    ? "左右腳尖都穩定後會自動開始錄影。每一次落地算一下。兩次落地相距不到 0.15 秒判失敗。只看兩腳離地與落地，不定位左右手。"
+    ? "左右腳尖都穩定後會自動開始錄影。最低點停超過 0.05 秒才算落地。兩腳最低點區間重疊判雙腳同時落地，兩腳一起上下判雙腳跳。"
     : "把手機架好後站到鏡頭前。右腳尖穩定後會自動開始錄影，並播放倒數語音。";
   $("wrist-note").textContent = both
-    ? "左右腳計次只看兩腳，不定位左右手。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。"
-    : "影片留在這支手機，不會上傳。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。";
+    ? "只定位左右腳尖。最低點區間內成功顯示 o，失敗顯示✖。雙腳同時落地時，先落地的腳顯示 -1 並扣回 1 次。"
+    : "影片留在這支手機，不會上傳。只定位左右腳尖。左腳、右腳和數字固定在畫面上方。最低點成功顯示✔，失敗顯示✖。";
   $("session-hint").textContent = both
     ? "左右腳尖穩定後會自動開始，不必走回手機按鍵。"
     : "右腳尖穩定後會自動開始，不必走回手機按鍵。";
@@ -213,7 +213,7 @@ async function finish(run) {
   if (toes.length < 5) throw new Error("右腳尖定位不足。請固定鏡頭，讓全身與鞋尖入鏡。");
   if (bothMode(run)) {
     const leftToes = run.samples.filter((sample) => sample.t >= run.start && sample.t < run.stop && footPoint(sample, "left"));
-    if (leftToes.length < 5) throw new Error("左腳定位不足。請固定鏡頭，讓兩腳鞋尖或腳踝都入鏡。");
+    if (leftToes.length < 5) throw new Error("左腳尖定位不足。請固定鏡頭，讓兩腳鞋尖都入鏡。");
     run.algorithm = BOTH_ALGORITHM;
     run.groups = countLandings(run.samples, run.shoe, run.start, run.stop);
   } else {
@@ -655,7 +655,7 @@ async function analyzeFile(file) {
 }
 
 function outcomes(run, reviews) {
-  return run.groups.map((group, index) => reviews[index] ?? !group.reason);
+  return run.groups.map((group, index) => reviews[index] ?? (!group.reason && group.adjust !== -1));
 }
 
 function drawTraces(run, group) {
@@ -691,6 +691,7 @@ function drawTraces(run, group) {
 
 function failureReason(group, review) {
   if (review === false) return group.reason ? `${group.reason}；人工確認失敗` : "人工確認失敗";
+  if (group.adjust === -1) return "雙腳同時落地，次數扣1";
   return group.reason || "未達成功條件";
 }
 
