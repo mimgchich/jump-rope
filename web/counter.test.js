@@ -181,7 +181,7 @@ test("alternating lowest-point intervals count each foot and do not overlap", ()
 
 test("a lowest point counts even when it lasts only 0.05 seconds", () => {
   const samples = landSeries({ frames: 80, right: [0.5], left: [], air: 0.18 }).map((sample) => {
-    if (sample.t >= 0.55 && sample.t < 0.72) return { ...sample, toe: [0.55, 0.82] };
+    if (sample.t >= 0.55) return { ...sample, toe: [0.55, 0.82] };
     return sample;
   });
   const groups = countLandings(samples, 0.02, 0.2, 1.2);
@@ -209,6 +209,54 @@ test("a toe lift of at least the minimum-lift setting counts", () => {
 test("a toe that never rises is not a landing", () => {
   const samples = landSeries({ frames: 80, right: [], left: [] });
   assert.equal(countLandings(samples, 0.02, 0.2, 1.1).length, 0);
+});
+
+test("a small rebound still keeps the first foot down when the other foot lands", () => {
+  const samples = landSeries({
+    frames: 90,
+    right: [0.55],
+    left: [0.62],
+    air: 0.12,
+  }).map((sample) => {
+    let toe = sample.toe;
+    let leftToe = sample.left_toe;
+    if (sample.t >= 0.55 && sample.t < 0.567) toe = [0.55, 0.9];
+    if (sample.t >= 0.567 && sample.t < 0.8) toe = [0.55, 0.892];
+    if (sample.t >= 0.8) toe = [0.55, 0.86];
+    if (sample.t >= 0.62 && sample.t < 0.9) leftToe = [0.42, 0.9];
+    return { ...sample, toe, left_toe: leftToe };
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.2);
+  const right = groups.find((group) => group.foot === "right");
+  const left = groups.find((group) => group.foot === "left");
+  assert.ok(right && left);
+  assert.ok(right.holdEnd > left.holdStart);
+  assert.ok(left.reason || right.reason || left.adjust === -1 || right.adjust === -1);
+  assert.ok(!(left.reason === "" && right.reason === "" && left.adjust == null && right.adjust == null));
+});
+
+test("the lowest-point interval ends once that foot rises by the minimum lift", () => {
+  const samples = landSeries({
+    frames: 100,
+    right: [0.5],
+    left: [0.78],
+    air: 0.12,
+  }).map((sample) => {
+    let toe = sample.toe;
+    let leftToe = sample.left_toe;
+    if (sample.t >= 0.5 && sample.t < 0.58) toe = [0.55, 0.9];
+    if (sample.t >= 0.58) toe = [0.55, 0.86];
+    if (sample.t >= 0.78 && sample.t < 0.95) leftToe = [0.42, 0.9];
+    return { ...sample, toe, left_toe: leftToe };
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.3);
+  const right = groups.find((group) => group.foot === "right");
+  const left = groups.find((group) => group.foot === "left");
+  assert.ok(right && left);
+  assert.ok(right.holdEnd <= left.holdStart);
+  assert.equal(right.reason, "");
+  assert.equal(left.reason, "");
+  assert.equal(right.adjust, null);
 });
 
 test("the later foot fails when the two lowest-point intervals overlap", () => {
