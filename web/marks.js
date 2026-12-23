@@ -1,4 +1,4 @@
-import { footPoint } from "./counter.js?v=land-4";
+import { footPoint } from "./counter.js?v=land-6";
 
 const HOLD_GAP = 0.2;
 
@@ -63,14 +63,13 @@ export function footVerdicts(run, reviews, time) {
     if (run.method === "both" && Number.isFinite(group.holdStart) && Number.isFinite(group.holdEnd)) {
       if (time < group.holdStart || time >= group.holdEnd) continue;
       const point = footPoint(run.samples[group.end], foot);
-      const live = poseAt(run.samples, time)?.[foot] || point;
-      if (!live) continue;
+      if (!point) continue;
       if (reviewed === false || (reviewed == null && group.reason)) {
-        verdicts[foot] = { ok: false, point: live, mark: "x" };
+        verdicts[foot] = { ok: false, point, mark: "x" };
       } else if (reviewed == null && group.adjust === -1 && time >= group.adjustAt) {
-        verdicts[foot] = { ok: false, point: live, mark: "-1" };
+        verdicts[foot] = { ok: false, point, mark: "-1" };
       } else {
-        verdicts[foot] = { ok: true, point: live, mark: "count" };
+        verdicts[foot] = { ok: true, point, mark: "count" };
       }
       continue;
     }

@@ -179,6 +179,21 @@ test("alternating lowest-point intervals count each foot and do not overlap", ()
   }
 });
 
+test("a landing is counted while the foot is still on the ground", () => {
+  const samples = landSeries({ frames: 40, right: [0.58], left: [], air: 0.18 });
+  const falling = samples.filter((sample) => sample.t <= 0.55);
+  assert.equal(countLandings(falling, 0.02, 0.2, falling.at(-1).t + 0.001).filter((group) => group.foot === "right").length, 0);
+  const grounded = samples.filter((sample) => sample.t <= 0.62);
+  const last = grounded.at(-1);
+  assert.equal(last.toe[1], 0.9);
+  const groups = countLandings(grounded, 0.02, 0.2, last.t + 0.001);
+  const right = groups.filter((group) => group.foot === "right");
+  assert.equal(right.length, 1);
+  assert.ok(right[0].holdStart >= 0.58 - 1e-9);
+  assert.ok(right[0].holdStart < 0.62);
+  assert.ok(right[0].holdEnd > last.t);
+});
+
 test("a lowest point counts even when it lasts only 0.05 seconds", () => {
   const samples = landSeries({ frames: 80, right: [0.5], left: [], air: 0.18 }).map((sample) => {
     if (sample.t >= 0.55) return { ...sample, toe: [0.55, 0.82] };

@@ -80,6 +80,8 @@ test("a both-foot landing shows the running count through the lowest-point inter
   const atLanding = footVerdicts(run, {}, 1.1);
   assert.equal(atLanding.left.mark, "count");
   assert.equal(atLanding.right.mark, "x");
+  assert.deepEqual(atLanding.left.point, [0.3, 0.8]);
+  assert.deepEqual(footVerdicts(run, {}, 1.2).left.point, [0.3, 0.8]);
   assert.deepEqual(footVerdicts(run, {}, 1.3), { left: null, right: null });
   assert.equal(successCounts(run, {}, 1).left, 1);
   assert.equal(successCounts(run, {}, 1).right, 0);

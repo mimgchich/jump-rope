@@ -5,7 +5,7 @@ const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.15;
 
-export const BOTH_ALGORITHM = "both-land-v5";
+export const BOTH_ALGORITHM = "both-land-v6";
 const TOGETHER_FAIL = "雙腳同時落地";
 const BOTH_JUMP = "雙腳跳";
 
@@ -311,7 +311,11 @@ function toeHolds(samples, side, shoe, start, stop) {
     }
     if (lifted && bottom >= 0) {
       const last = y.length - 1;
-      remember(ids[bottom], ids[takeoff], times[ids[bottom]], times[ids[last]], y[bottom]);
+      if (last > bottom) {
+        const holdStart = times[ids[bottom]];
+        const holdEnd = times[ids[last]] + 0.001;
+        remember(ids[bottom], ids[takeoff], holdStart, holdEnd, y[bottom]);
+      }
     }
   }
   holds.sort((a, b) => a.holdStart - b.holdStart);
