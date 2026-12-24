@@ -206,6 +206,65 @@ test("a lowest point counts even when it lasts only 0.05 seconds", () => {
   assert.ok(right[0].holdEnd > right[0].holdStart);
 });
 
+test("an early dip is dropped when the same foot lands lower within 0.40 seconds", () => {
+  const samples = Array.from({ length: 90 }, (_, frame) => {
+    const t = frame / 60;
+    let y = 0.9;
+    if (t >= 0.34 && t < 0.48) y = 0.74;
+    else if (t >= 0.48 && t < 0.52) y = 0.84;
+    else if (t >= 0.52 && t < 0.60) y = 0.74;
+    else if (t >= 0.60 && t < 0.72) y = 0.74 + (0.91 - 0.74) * ((t - 0.60) / 0.12);
+    else if (t >= 0.72) y = 0.91;
+    return {
+      frame, t, toe: [0.55, 0.9], left_toe: [0.42, y], weak_toe: false,
+    };
+  });
+  const groups = countLandings(samples, 0.01, 0.2, 1.3);
+  const left = groups.filter((group) => group.foot === "left" && !group.reason);
+  assert.equal(left.length, 1);
+  assert.ok(left[0].holdStart >= 0.70 - 1e-9);
+});
+
+test("a landing stays counted when the next hop lands lower after the foot has left the ground", () => {
+  const samples = Array.from({ length: 120 }, (_, frame) => {
+    const t = frame / 60;
+    let y = 0.94;
+    if (t >= 0.30 && t < 0.48) y = 0.94 - 0.27 * Math.sin(((t - 0.30) / 0.18) * Math.PI);
+    else if (t >= 0.48 && t < 0.56) y = 0.93;
+    else if (t >= 0.56 && t < 0.78) y = 0.93 - 0.13 * Math.sin(((t - 0.56) / 0.22) * Math.PI);
+    else if (t >= 0.78 && t < 1.08) y = 0.80 + (0.96 - 0.80) * ((t - 0.78) / 0.30);
+    else if (t >= 1.08) y = 0.96;
+    return {
+      frame, t, toe: [0.55, 0.9], left_toe: [0.42, y], weak_toe: false,
+    };
+  });
+  const groups = countLandings(samples, 0.01, 0.2, 1.6);
+  const left = groups.filter((group) => group.foot === "left" && !group.reason);
+  assert.equal(left.length, 2);
+  assert.ok(left[0].holdStart >= 0.48 - 1e-9);
+  assert.ok(left[0].holdStart < 0.56);
+  assert.ok(left[1].holdStart >= 1.06 - 1e-9);
+});
+
+test("an airborne dip is not a landing and does not keep a premature count", () => {
+  const samples = Array.from({ length: 80 }, (_, frame) => {
+    const t = frame / 60;
+    let y = 0.9;
+    if (t >= 0.40 && t < 0.52) y = 0.74;
+    else if (t >= 0.52 && t < 0.56) y = 0.78;
+    else if (t >= 0.56 && t < 0.60) y = 0.74;
+    else if (t >= 0.60 && t < 0.78) y = 0.74 + (0.9 - 0.74) * ((t - 0.60) / 0.18);
+    return {
+      frame, t, toe: [0.55, 0.9], left_toe: [0.42, y], weak_toe: false,
+    };
+  });
+  const groups = countLandings(samples, 0.02, 0.2, 1.15);
+  const left = groups.filter((group) => group.foot === "left");
+  assert.equal(left.length, 1);
+  assert.ok(left[0].holdStart >= 0.76 - 1e-9);
+  assert.equal(left[0].reason, "");
+});
+
 test("a toe lift smaller than the minimum-lift setting does not count", () => {
   const samples = landSeries({ frames: 80, right: [0.5], left: [] }).map((sample) => ({
     ...sample,
@@ -381,15 +440,84 @@ test("a heel is used when the toe is missing", () => {
   assert.ok(groups.some((group) => group.foot === "right"));
 });
 
-test("both-foot counting and calibration ignore missing hands", () => {
+function jumpWithHands({ frames = 120, handsUp = true, footLift = 0.08 } = {}) {
+  return Array.from({ length: frames }, (_, frame) => {
+    const t = frame / 60;
+    const cycle = (shift) => {
+      let phase = (frame - shift) % 36;
+      if (phase < 0) phase += 36;
+      const u = phase / 36;
+      return u >= 0.35 ? footLift * Math.max(0, Math.sin((u - 0.35) * Math.PI / 0.55)) : 0;
+    };
+    const swing = handsUp ? 0.04 * Math.sin(2 * Math.PI * frame / 18) : 0;
+    return {
+      frame,
+      t,
+      toe: [0.55, 0.9 - cycle(0)],
+      left_toe: [0.42, 0.9 - cycle(18)],
+      left: [0.7, 0.52 - swing],
+      right: [0.3, 0.52 + swing],
+      weak_toe: false,
+      left_weak: false,
+    };
+  });
+}
+
+test("walking steps with hands down do not add a count", () => {
+  const samples = jumpWithHands({ handsUp: false, footLift: 0.08 });
+  const groups = countLandings(samples, 0.01, 0.2, 1.8);
+  assert.equal(groups.length, 0);
+});
+
+test("raising both hands while feet stay down does not add a count", () => {
+  const samples = jumpWithHands({ handsUp: true, footLift: 0.012 });
+  const groups = countLandings(samples, 0.01, 0.2, 1.8);
+  assert.equal(groups.filter((group) => !group.reason && group.adjust !== -1).length, 0);
+});
+
+test("a briefly seen wrist that barely moves does not drop a jump", () => {
+  const samples = jumpWithHands({ handsUp: true, footLift: 0.08 }).map((sample) => {
+    if (sample.t < 1.20 || sample.t > 1.25) return { ...sample, left: null };
+    return { ...sample, left: [0.7, 0.50] };
+  });
+  const groups = countLandings(samples, 0.01, 0.2, 1.8);
+  assert.ok(groups.filter((group) => group.foot === "left" && !group.reason && group.adjust !== -1).length >= 2);
+  assert.ok(groups.filter((group) => group.foot === "right" && !group.reason && group.adjust !== -1).length >= 2);
+});
+
+test("a jump counts when both hands go up with the feet", () => {
+  const samples = jumpWithHands({ handsUp: true, footLift: 0.08 });
+  const groups = countLandings(samples, 0.01, 0.2, 1.8);
+  assert.ok(groups.filter((group) => group.foot === "left" && !group.reason).length >= 2);
+  assert.ok(groups.filter((group) => group.foot === "right" && !group.reason).length >= 2);
+});
+
+test("a one-foot step with hands up does not add a count", () => {
+  const samples = jumpWithHands({ handsUp: true, footLift: 0.08 }).map((sample) => ({
+    ...sample,
+    toe: [0.55, 0.9],
+  }));
+  const groups = countLandings(samples, 0.01, 0.2, 1.8);
+  assert.equal(groups.filter((group) => !group.reason && group.adjust !== -1).length, 0);
+});
+
+test("a double jump still stays failed when wrists are present", () => {
+  const samples = landSeries({ frames: 90, right: [0.6], left: [0.6] }).map((sample, frame) => ({
+    ...sample,
+    left: [0.7, 0.5 - 0.04 * Math.sin(2 * Math.PI * frame / 18)],
+    right: [0.3, 0.5 + 0.04 * Math.sin(2 * Math.PI * frame / 18)],
+  }));
+  const groups = countLandings(samples, 0.02, 0.2, 1.1);
+  assert.equal(groups.length, 2);
+  assert.ok(groups.every((group) => group.reason === BOTH_JUMP));
+});
+
+test("both-foot counting still works when wrists are missing", () => {
   const samples = bothSeries({ frames: 120 });
   const withHands = countLandings(samples, 0.02, 0.2, 1.8);
   const noHands = countLandings(samples.map((sample) => ({ ...sample, left: null, right: null })), 0.02, 0.2, 1.8);
-  assert.ok(withHands.length >= 4);
-  assert.deepEqual(
-    noHands.map((group) => [group.foot, group.end, group.reason]),
-    withHands.map((group) => [group.foot, group.end, group.reason]),
-  );
+  assert.ok(noHands.length >= 4);
+  assert.equal(withHands.length, 0);
   const still = samples.slice(0, 8).map((sample) => ({
     ...sample,
     toe: [0.55, 0.9],

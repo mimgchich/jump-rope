@@ -47,6 +47,10 @@ export function sampleFromMarks(marks, frame, t) {
   const leftHeel = point(marks, 29, 0.35);
   const rightKnee = point(marks, 26, 0.45);
   const leftKnee = point(marks, 25, 0.45);
+  // MediaPipe Pose: 15 left_wrist, 16 right_wrist.
+  // Source: https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker
+  const leftWrist = point(marks, 15);
+  const rightWrist = point(marks, 16);
   return {
     frame,
     t,
@@ -60,8 +64,8 @@ export function sampleFromMarks(marks, frame, t) {
     left_ankle: null,
     right_foot: toe || rightHeel,
     left_foot: leftToe || leftHeel,
-    left: null,
-    right: null,
+    left: leftWrist,
+    right: rightWrist,
     knee_y: rightKnee ? rightKnee[1] : null,
     weak_toe: toe != null && point(marks, 32) == null,
     left_weak: leftToe != null && point(marks, 31) == null,

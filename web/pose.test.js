@@ -19,7 +19,7 @@ function body() {
   return marks;
 }
 
-test("samples keep toes, heels, and knees, and do not locate hands", () => {
+test("samples keep toes, heels, knees, and wrists", () => {
   const sample = sampleFromMarks(body(), 3, 0.1);
   assert.deepEqual(sample.left_toe, [0.42, 0.9]);
   assert.deepEqual(sample.toe, [0.55, 0.9]);
@@ -28,6 +28,6 @@ test("samples keep toes, heels, and knees, and do not locate hands", () => {
   assert.deepEqual(sample.left_knee, [0.42, 0.7]);
   assert.deepEqual(sample.right_knee, [0.55, 0.7]);
   assert.equal(sample.knee_y, 0.7);
-  assert.equal(sample.left, null);
-  assert.equal(sample.right, null);
+  assert.deepEqual(sample.left, [0.7, 0.4]);
+  assert.deepEqual(sample.right, [0.3, 0.4]);
 });

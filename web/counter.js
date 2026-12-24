@@ -5,7 +5,14 @@ const MAX_GAP = 0.105;
 const HALF_WINDOW = 0.42;
 const MIN_SPACING = 0.15;
 
-export const BOTH_ALGORITHM = "both-land-v6";
+export const BOTH_ALGORITHM = "both-land-v9";
+const HAND_UP = 0.02;
+const LAND_LIFT = 0.06;
+const OTHER_LIFT = 0.06;
+const HAND_WINDOW = 0.42;
+const LEAVE_GROUND = 0.06;
+const LOWER_SOON = 0.03;
+const LOWER_WINDOW = 0.40;
 const TOGETHER_FAIL = "雙腳同時落地";
 const BOTH_JUMP = "雙腳跳";
 
@@ -254,6 +261,25 @@ export function count(samples, baseline, shoe, start, stop) {
   return groups;
 }
 
+function stillDescending(y, from, landedY, shoe) {
+  const takeoff = Math.max(shoe, LEAVE_GROUND);
+  let apex = landedY;
+  for (let k = from; k < y.length; k++) {
+    if (y[k] < apex) apex = y[k];
+    if (landedY - apex >= takeoff) return false;
+    if (y[k] > landedY + shoe) return true;
+  }
+  return false;
+}
+
+function lowerSoon(times, y, from, landedY, holdStart) {
+  for (let k = from; k < y.length; k++) {
+    if (times[k] > holdStart + LOWER_WINDOW) break;
+    if (y[k] >= landedY + LOWER_SOON) return true;
+  }
+  return false;
+}
+
 function toeHolds(samples, side, shoe, start, stop) {
   const times = samples.map((sample) => sample.t);
   const holds = [];
@@ -304,6 +330,10 @@ function toeHolds(samples, side, shoe, start, stop) {
       const holdStart = times[ids[bottom]];
       const holdEnd = times[ids[i]];
       const landedY = y[bottom];
+      if (stillDescending(y, i, landedY, shoe) || lowerSoon(times, y, i, landedY, holdStart)) {
+        bottom = -1;
+        continue;
+      }
       remember(ids[bottom], ids[takeoff], holdStart, holdEnd, landedY);
       bottom = -1;
       lifted = false;
@@ -311,7 +341,8 @@ function toeHolds(samples, side, shoe, start, stop) {
     }
     if (lifted && bottom >= 0) {
       const last = y.length - 1;
-      if (last > bottom) {
+      if (last > bottom && !stillDescending(y, last, y[bottom], shoe)
+          && !lowerSoon(times, y, last, y[bottom], times[ids[bottom]])) {
         const holdStart = times[ids[bottom]];
         const holdEnd = times[ids[last]] + 0.001;
         remember(ids[bottom], ids[takeoff], holdStart, holdEnd, y[bottom]);
@@ -396,5 +427,60 @@ export function countLandings(samples, shoe, start, stop) {
       }
     }
   }
-  return groups;
+  if (!samples.some((sample) => sample.left || sample.right)) return groups;
+  return groups.filter((group) => group.reason || group.adjust === -1 || jumpConfirmed(samples, group));
+}
+
+function seriesY(samples, read, t0, t1) {
+  const values = [];
+  for (const sample of samples) {
+    if (sample.t < t0 || sample.t > t1 + 0.02) continue;
+    const y = read(sample);
+    if (y != null) values.push(y);
+  }
+  return values;
+}
+
+function rose(values, need) {
+  if (values.length < 6) return null;
+  return Math.max(...values) - Math.min(...values) >= need;
+}
+
+function swung(values, need) {
+  if (values.length < 3) return null;
+  let roseOnce = false;
+  let fellOnce = false;
+  let lo = values[0];
+  let hi = values[0];
+  for (const y of values) {
+    hi = Math.max(hi, y);
+    lo = Math.min(lo, y);
+    if (hi - y >= need) roseOnce = true;
+    if (y - lo >= need) fellOnce = true;
+  }
+  return roseOnce && fellOnce;
+}
+
+function liftOf(values) {
+  if (values.length < 3) return 0;
+  return Math.max(...values) - Math.min(...values);
+}
+
+function jumpConfirmed(samples, group) {
+  const t1 = group.holdStart;
+  const t0 = t1 - HAND_WINDOW;
+  const leftY = seriesY(samples, (sample) => sample.left?.[1], t0, t1);
+  const rightY = seriesY(samples, (sample) => sample.right?.[1], t0, t1);
+  const leftUp = rose(leftY, HAND_UP);
+  const rightUp = rose(rightY, HAND_UP);
+  if (leftUp === false || rightUp === false) return false;
+  const leftSwing = swung(leftY, HAND_UP);
+  const rightSwing = swung(rightY, HAND_UP);
+  if (leftSwing === false && rightSwing === false) return false;
+  const landLift = liftOf(seriesY(samples, (sample) => footPoint(sample, group.foot)?.[1], t0, t1));
+  if (landLift < LAND_LIFT) return false;
+  const other = group.foot === "left" ? "right" : "left";
+  const otherY = seriesY(samples, (sample) => footPoint(sample, other)?.[1], t0, t1);
+  if (otherY.length >= 3 && liftOf(otherY) < OTHER_LIFT) return false;
+  return true;
 }
